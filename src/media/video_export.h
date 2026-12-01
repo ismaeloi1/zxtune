@@ -14,6 +14,7 @@
 #include "types.h"
 
 #include <memory>
+#include <vector>
 
 namespace Media
 {
@@ -72,6 +73,36 @@ namespace Media
 
     static Ptr Create(const ExportParameters& params, Output::Ptr output);
   };
+
+  /*
+   * Parallel export: each range of frames is encoded by own instance into intermediate file of AV1 packets (every
+   * chunk starts by keyframe and all the instances have the same sequence header), then AssembleVideo joins them with
+   * audio. Encoders scale imperfectly on big.LITTLE phones, and the whole pipeline (emulation, pictures, encoding)
+   * runs in parallel this way.
+   */
+  class VideoChunk
+  {
+  public:
+    using Ptr = std::unique_ptr<VideoChunk>;
+    virtual ~VideoChunk() = default;
+
+    //! RGBA (byte order) picture of Width x Height, stride in bytes
+    virtual void AddFrame(const uint8_t* rgba, std::size_t stride) = 0;
+    virtual void Finish() = 0;
+    //! Encoded bytes so far
+    virtual uint64_t Size() const = 0;
+
+    //! Only Width, Height, FrameRate and VideoParameters are used
+    static Ptr Create(const ExportParameters& params, Output::Ptr output);
+  };
+
+  /**
+   * @param chunks paths of VideoChunk outputs in order
+   * @param audio path of raw interleaved stereo 16-bit samples at SAMPLE_RATE of the whole track
+   * @return output size
+   */
+  uint64_t AssembleVideo(const ExportParameters& params, Output::Ptr output, const std::vector<String>& chunks,
+                         const String& audio);
 
   //! Audio sample rate required by Opus
   const uint_t SAMPLE_RATE = 48000;

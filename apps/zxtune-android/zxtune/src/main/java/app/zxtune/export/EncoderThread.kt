@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
 internal class EncoderThread(
     private val context: android.content.Context,
     pictureSize: Int,
-    private val create: () -> JniVideoExport,
+    private val create: () -> FrameSink,
 ) : AutoCloseable {
 
     private class Job(val pixels: ByteBuffer) {
@@ -125,7 +125,9 @@ internal class EncoderThread(
                             break
                         }
                         val start = System.nanoTime()
-                        encoder.addAudio(job.audio, job.samples)
+                        if (job.samples > 0) {
+                            encoder.addAudio(job.audio, job.samples)
+                        }
                         encoder.addFrame(job.pixels, job.stride)
                         size = encoder.size
                         free.put(job)

@@ -20,22 +20,22 @@ class JniVideoExport(
     audioBitrate: Int,
     title: String,
     author: String,
-) : AutoCloseable {
+) : FrameSink {
 
     private var handle = create(fd, container.ordinal, width, height, fps, videoParameters, audioBitrate, title, author)
 
     /** Interleaved stereo samples at [SAMPLE_RATE] */
-    fun addAudio(samples: ShortArray, frames: Int) = addAudio(handle, samples, frames)
+    override fun addAudio(samples: ShortArray, frames: Int) = addAudio(handle, samples, frames)
 
     /** RGBA picture of [width] x [height] in direct buffer */
-    fun addFrame(rgba: ByteBuffer, stride: Int) = addFrame(handle, rgba, stride)
+    override fun addFrame(rgba: ByteBuffer, stride: Int) = addFrame(handle, rgba, stride)
 
     /** Encoded size so far */
-    val size
+    override val size
         get() = size(handle)
 
     /** @return final file size */
-    fun finish() = finish(handle)
+    override fun finish() = finish(handle)
 
     override fun close() {
         close(handle)

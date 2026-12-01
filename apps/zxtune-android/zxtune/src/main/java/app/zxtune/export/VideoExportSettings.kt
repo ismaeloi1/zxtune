@@ -16,16 +16,16 @@ import androidx.core.content.edit
  */
 enum class EncoderPreset(val parameters: String) {
     /** Best quality for the size: about 46-50 dB PSNR */
-    QUALITY("preset=4:crf=32:scm=1"),
+    QUALITY("preset=4:crf=32:scm=1:enable-tf=0:enable-restoration=0:tune=0"),
 
     /** Balanced speed and size */
-    PERFORMANCE("preset=6:crf=34:scm=1"),
+    PERFORMANCE("preset=6:crf=34:scm=1:enable-tf=0:enable-restoration=0:tune=0"),
 
     /** Fastest preset that keeps screen content tools */
-    SPEED("preset=8:crf=35:scm=1"),
+    SPEED("preset=8:crf=35:scm=1:enable-tf=0:enable-restoration=0:tune=0"),
 
     /** Slowest preset at lower quality (about 42-45 dB PSNR) */
-    SMALLEST("preset=2:crf=45:scm=1"),
+    SMALLEST("preset=2:crf=45:scm=1:enable-tf=0:enable-restoration=0:tune=0"),
 
     /** User's SVT-AV1 parameters */
     CUSTOM(""),
