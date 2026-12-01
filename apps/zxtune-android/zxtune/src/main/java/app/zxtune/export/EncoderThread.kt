@@ -112,8 +112,12 @@ internal class EncoderThread(
         // display priority as render threads: big cores on most of schedulers, still below audio
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
         try {
-            PerformanceHint.create(context, intArrayOf(producerTid, Process.myTid())).use { hint ->
-                create().use { encoder ->
+            val before = threadIds()
+            create().use { encoder ->
+                // workers of SVT-AV1 do most of the work: they are hinted together with producer and this thread
+                val workers = threadIds() - before
+                val tids = (workers + producerTid + Process.myTid()).toIntArray()
+                PerformanceHint.create(context, tids).use { hint ->
                     while (true) {
                         val job = pending.take()
                         if (job === finish) {
@@ -137,6 +141,10 @@ internal class EncoderThread(
             error = e
         }
     }
+
+    private fun threadIds() = runCatching {
+        java.io.File("/proc/self/task").list()?.mapNotNull { it.toIntOrNull() }?.toSet()
+    }.getOrNull().orEmpty()
 
     private companion object {
         // one composed, one queued, one being encoded

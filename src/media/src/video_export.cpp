@@ -18,19 +18,96 @@
 #include <unistd.h>
 
 #include <algorithm>
+
+#if defined(__aarch64__)
+#  include <arm_neon.h>
+#endif
 #include <deque>
-#include <thread>
 
 namespace Media
 {
-  void ConvertRgbaToI420Rows(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t rowsBegin, uint_t rowsEnd,
-                             uint8_t* y, uint8_t* u, uint8_t* v)
+  // BT.709 coefficients scaled to limited range (16..235 for luma, 16..240 for chroma), 8.8 fixed point:
+  // the same values in scalar and vector code, so results don't depend on architecture
+  const int YR = 47, YG = 157, YB = 16;
+  const int UR = -26, UG = -86, UB = 112;
+  const int VR = 112, VG = -102, VB = -10;
+
+  void ConvertPairScalar(const uint8_t* line0, const uint8_t* line1, uint_t from, uint_t to, uint8_t* y0, uint8_t* y1,
+                         uint8_t* u, uint8_t* v)
   {
-    // BT.709 coefficients scaled to limited range (16..235 for luma, 16..240 for chroma), 16.16 fixed point
-    const int32_t YR = 11966, YG = 40254, YB = 4064;
-    const int32_t UR = -6597, UG = -22187, UB = 28784;
-    const int32_t VR = 28784, VG = -26148, VB = -2636;
-    for (uint_t row = rowsBegin; row < rowsEnd; row += 2)
+    for (uint_t col = from; col < to; col += 2)
+    {
+      int r = 0, g = 0, b = 0;
+      const auto pixel = [&](const uint8_t* src, uint8_t* dst) {
+        const int pr = src[0], pg = src[1], pb = src[2];
+        *dst = static_cast<uint8_t>(((YR * pr + YG * pg + YB * pb + 128) >> 8) + 16);
+        r += pr;
+        g += pg;
+        b += pb;
+      };
+      pixel(line0 + col * 4, y0 + col);
+      pixel(line0 + col * 4 + 4, y0 + col + 1);
+      pixel(line1 + col * 4, y1 + col);
+      pixel(line1 + col * 4 + 4, y1 + col + 1);
+      // average of 2x2 block
+      r = (r + 2) >> 2;
+      g = (g + 2) >> 2;
+      b = (b + 2) >> 2;
+      u[col / 2] = static_cast<uint8_t>(((UR * r + UG * g + UB * b + 128) >> 8) + 128);
+      v[col / 2] = static_cast<uint8_t>(((VR * r + VG * g + VB * b + 128) >> 8) + 128);
+    }
+  }
+
+#if defined(__aarch64__)
+  inline uint8x8_t LumaNeon(uint8x8_t r, uint8x8_t g, uint8x8_t b)
+  {
+    uint16x8_t sum = vmull_u8(r, vdup_n_u8(YR));
+    sum = vmlal_u8(sum, g, vdup_n_u8(YG));
+    sum = vmlal_u8(sum, b, vdup_n_u8(YB));
+    return vadd_u8(vrshrn_n_u16(sum, 8), vdup_n_u8(16));
+  }
+
+  inline uint8x8_t ChromaNeon(int16x8_t r, int16x8_t g, int16x8_t b, int cr, int cg, int cb)
+  {
+    int16x8_t sum = vmulq_n_s16(r, static_cast<int16_t>(cr));
+    sum = vmlaq_n_s16(sum, g, static_cast<int16_t>(cg));
+    sum = vmlaq_n_s16(sum, b, static_cast<int16_t>(cb));
+    return vqmovun_s16(vaddq_s16(vrshrq_n_s16(sum, 8), vdupq_n_s16(128)));
+  }
+
+  // 16 pixels of two rows per iteration: no threads required, about a millisecond per 1080p picture
+  uint_t ConvertPairNeon(const uint8_t* line0, const uint8_t* line1, uint_t width, uint8_t* y0, uint8_t* y1, uint8_t* u,
+                         uint8_t* v)
+  {
+    uint_t col = 0;
+    for (; col + 16 <= width; col += 16)
+    {
+      const auto top = vld4q_u8(line0 + col * 4);
+      const auto bottom = vld4q_u8(line1 + col * 4);
+      vst1q_u8(y0 + col,
+               vcombine_u8(LumaNeon(vget_low_u8(top.val[0]), vget_low_u8(top.val[1]), vget_low_u8(top.val[2])),
+                           LumaNeon(vget_high_u8(top.val[0]), vget_high_u8(top.val[1]), vget_high_u8(top.val[2]))));
+      vst1q_u8(
+          y1 + col,
+          vcombine_u8(LumaNeon(vget_low_u8(bottom.val[0]), vget_low_u8(bottom.val[1]), vget_low_u8(bottom.val[2])),
+                      LumaNeon(vget_high_u8(bottom.val[0]), vget_high_u8(bottom.val[1]), vget_high_u8(bottom.val[2]))));
+      const auto average = [](uint8x16_t a, uint8x16_t b) {
+        return vreinterpretq_s16_u16(vrshrq_n_u16(vaddq_u16(vpaddlq_u8(a), vpaddlq_u8(b)), 2));
+      };
+      const auto r = average(top.val[0], bottom.val[0]);
+      const auto g = average(top.val[1], bottom.val[1]);
+      const auto b = average(top.val[2], bottom.val[2]);
+      vst1_u8(u + col / 2, ChromaNeon(r, g, b, UR, UG, UB));
+      vst1_u8(v + col / 2, ChromaNeon(r, g, b, VR, VG, VB));
+    }
+    return col;
+  }
+#endif
+
+  void ConvertRgbaToI420(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t height, uint8_t* y, uint8_t* u,
+                         uint8_t* v)
+  {
+    for (uint_t row = 0; row + 1 < height; row += 2)
     {
       const auto* line0 = rgba + row * stride;
       const auto* line1 = line0 + stride;
@@ -38,42 +115,12 @@ namespace Media
       auto* y1 = y0 + width;
       auto* uRow = u + (row / 2) * (width / 2);
       auto* vRow = v + (row / 2) * (width / 2);
-      for (uint_t col = 0; col < width; col += 2)
-      {
-        int32_t r = 0, g = 0, b = 0;
-        const auto pixel = [&](const uint8_t* src, uint8_t* dst) {
-          const int32_t pr = src[0], pg = src[1], pb = src[2];
-          *dst = static_cast<uint8_t>(((YR * pr + YG * pg + YB * pb + 32768) >> 16) + 16);
-          r += pr;
-          g += pg;
-          b += pb;
-        };
-        pixel(line0 + col * 4, y0 + col);
-        pixel(line0 + col * 4 + 4, y0 + col + 1);
-        pixel(line1 + col * 4, y1 + col);
-        pixel(line1 + col * 4 + 4, y1 + col + 1);
-        // average of 2x2 block
-        uRow[col / 2] = static_cast<uint8_t>(((UR * r + UG * g + UB * b + 131072) >> 18) + 128);
-        vRow[col / 2] = static_cast<uint8_t>(((VR * r + VG * g + VB * b + 131072) >> 18) + 128);
-      }
-    }
-  }
-
-  void ConvertRgbaToI420(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t height, uint8_t* y, uint8_t* u,
-                         uint8_t* v)
-  {
-    // single thread takes several milliseconds per 1080p picture, comparable with fast presets' frame time
-    const uint_t parts = std::clamp<uint_t>(std::thread::hardware_concurrency(), 1, 4);
-    const uint_t step = ((height / parts) + 1) & ~1u;
-    std::vector<std::thread> workers;
-    for (uint_t begin = step; begin < height; begin += step)
-    {
-      workers.emplace_back(ConvertRgbaToI420Rows, rgba, stride, width, begin, std::min(begin + step, height), y, u, v);
-    }
-    ConvertRgbaToI420Rows(rgba, stride, width, 0, std::min(step, height), y, u, v);
-    for (auto& w : workers)
-    {
-      w.join();
+#if defined(__aarch64__)
+      const uint_t done = ConvertPairNeon(line0, line1, width, y0, y1, uRow, vRow);
+#else
+      const uint_t done = 0;
+#endif
+      ConvertPairScalar(line0, line1, done, width, y0, y1, uRow, vRow);
     }
   }
 

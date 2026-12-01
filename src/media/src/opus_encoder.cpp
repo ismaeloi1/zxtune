@@ -30,7 +30,7 @@ namespace Media
         throw Error(THIS_LINE, "Failed to create Opus encoder");
       }
       opus_encoder_ctl(Handle, OPUS_SET_BITRATE(static_cast<opus_int32>(bitrate)));
-      opus_encoder_ctl(Handle, OPUS_SET_COMPLEXITY(10));
+      opus_encoder_ctl(Handle, OPUS_SET_COMPLEXITY(9));
       opus_encoder_ctl(Handle, OPUS_SET_VBR(1));
       // chiptunes are music with sharp transients, never speech
       opus_encoder_ctl(Handle, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));

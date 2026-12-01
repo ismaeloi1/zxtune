@@ -177,39 +177,58 @@ internal class FrameComposer(
         }
     }
 
+    // texts don't change: drawn once, then only progress is drawn per frame
+    private val footerStatic by lazy {
+        Bitmap.createBitmap(width, maxOf(footerHeight, 1), Bitmap.Config.ARGB_8888).also { bitmap ->
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(background)
+            val left = PADDING_DP * density
+            var y = PADDING_DP * density
+            fun line(text: String, paint: Paint) {
+                y -= paint.ascent()
+                canvas.drawText(ellipsize(text, paint, width - 2 * left), left, y, paint)
+                y += paint.descent() + LINE_GAP_DP * density
+            }
+            if (VideoPart.DETAILS in parts) {
+                info.details.take(MAX_DETAILS).forEach { line(it, detailsPaint) }
+            }
+            if (VideoPart.TITLE in parts) {
+                line(info.title, titlePaint)
+            }
+            if (VideoPart.AUTHOR in parts && info.author.isNotEmpty()) {
+                line(info.author, authorPaint)
+            }
+        }
+    }
+    private val barRect = RectF()
+    private val totalTime by lazy { formatTime(info.durationMs) }
+    private var elapsedSecond = -1L
+    private var elapsedTime = ""
+
     private fun drawFooter(canvas: Canvas, positionMs: Long) {
         val top = panelHeight.toFloat()
-        canvas.drawRect(0f, top, width.toFloat(), height.toFloat(), Paint().apply { color = background })
-        val left = PADDING_DP * density
-        var y = top + PADDING_DP * density
-        fun line(text: String, paint: Paint) {
-            y -= paint.ascent()
-            canvas.drawText(ellipsize(text, paint, width - 2 * left), left, y, paint)
-            y += paint.descent() + LINE_GAP_DP * density
-        }
-        if (VideoPart.DETAILS in parts) {
-            info.details.take(MAX_DETAILS).forEach { line(it, detailsPaint) }
-        }
-        if (VideoPart.TITLE in parts) {
-            line(info.title, titlePaint)
-        }
-        if (VideoPart.AUTHOR in parts && info.author.isNotEmpty()) {
-            line(info.author, authorPaint)
-        }
+        canvas.drawBitmap(footerStatic, 0f, top, null)
         if (VideoPart.PROGRESS !in parts) {
             return
         }
         // progress bar with elapsed and total time, as seek bar
+        val left = PADDING_DP * density
         val barY = height - (BAR_BOTTOM_DP * density)
         val radius = BAR_HEIGHT_DP * density / 2
         val right = width - left
-        canvas.drawRoundRect(RectF(left, barY - radius, right, barY + radius), radius, radius, barPaint)
+        barRect.set(left, barY - radius, right, barY + radius)
+        canvas.drawRoundRect(barRect, radius, radius, barPaint)
         val progress = if (info.durationMs > 0) (positionMs.toFloat() / info.durationMs).coerceIn(0f, 1f) else 0f
-        canvas.drawRoundRect(RectF(left, barY - radius, left + (right - left) * progress, barY + radius), radius, radius, progressPaint)
+        barRect.right = left + (right - left) * progress
+        canvas.drawRoundRect(barRect, radius, radius, progressPaint)
         val timeY = barY - radius - 4 * density - timePaint.descent()
-        canvas.drawText(formatTime(positionMs), left, timeY, timePaint)
-        val total = formatTime(info.durationMs)
-        canvas.drawText(total, right - timePaint.measureText(total), timeY, timePaint)
+        val second = positionMs / 1000
+        if (second != elapsedSecond) {
+            elapsedSecond = second
+            elapsedTime = formatTime(positionMs)
+        }
+        canvas.drawText(elapsedTime, left, timeY, timePaint)
+        canvas.drawText(totalTime, right - timePaint.measureText(totalTime), timeY, timePaint)
     }
 
     private fun footerHeight(): Int {
