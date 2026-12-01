@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -23,6 +24,8 @@ import app.zxtune.ui.views.ScopePanelLayout
 import app.zxtune.ui.views.SidDashboardView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+
+private val LOG = app.zxtune.Logger("FrameComposer")
 
 /**
  * Text of now playing information block drawn below visualization
@@ -83,9 +86,15 @@ internal class FrameComposer(
         }
     }
 
-    private val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-    private val canvas = Canvas(picture)
-    private val scopePicture = Bitmap.createBitmap(maxOf(scopeHolder.width, 1), maxOf(scopeHolder.height, 1), Bitmap.Config.ARGB_8888)
+    // GPU rendering by the same engine as UI (Android 10+), software canvas otherwise
+    private var gpu = if (Build.VERSION.SDK_INT >= 29) GpuSurface.create(width, height) else null
+    private val picture by lazy { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
+    private val pictureCanvas by lazy { Canvas(picture) }
+    private var hasPicture = false
+
+    /** Rendering on GPU, for statistics */
+    val isHardware
+        get() = gpu != null
 
     /** RGBA bytes of the last composed picture */
     val pixels: ByteBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
@@ -111,26 +120,44 @@ internal class FrameComposer(
         )
     }
 
-    /**
-     * Picture of the moment rendered so far
-     * @param nanos time of frame, for animations
-     */
-    /** Total time of oscilloscope and dashboard drawing, ns */
+    /** Total time of pictures composition, ns */
     var scopeNanos = 0L
         private set
     var dashboardNanos = 0L
         private set
 
+    /**
+     * Picture of the moment rendered so far
+     * @param nanos time of frame, for animations
+     */
     fun compose(nanos: Long, positionMs: Long, target: ByteBuffer = pixels) {
-        canvas.drawColor(Color.BLACK)
-        val scopeStart = System.nanoTime()
-        // data are requested anyway: dashboard gauges come with waveforms
-        scope.render(Canvas(scopePicture), nanos)
-        if (showScope) {
-            canvas.drawBitmap(scopePicture, scopeHolder.left.toFloat(), scopeHolder.top.toFloat(), null)
+        val start = System.nanoTime()
+        val surface = gpu
+        val drawn = surface != null && runCatching { surface.draw(target) { draw(it, nanos, positionMs) } }
+            .onFailure {
+                // drivers differ: software rendering is slower but works everywhere
+                LOG.w(it) { "GPU rendering failed, fallback to software" }
+                surface.close()
+                gpu = null
+            }.isSuccess
+        if (!drawn) {
+            hasPicture = true
+            draw(pictureCanvas, nanos, positionMs)
+            target.rewind()
+            picture.copyPixelsToBuffer(target)
+            target.rewind()
         }
-        val dashboardStart = System.nanoTime()
-        scopeNanos += dashboardStart - scopeStart
+        scopeNanos += System.nanoTime() - start
+    }
+
+    private fun draw(canvas: Canvas, nanos: Long, positionMs: Long) {
+        canvas.drawColor(Color.BLACK)
+        // data are requested anyway: dashboard gauges come with waveforms, so hidden oscilloscope is clipped out
+        canvas.save()
+        canvas.translate(scopeHolder.left.toFloat(), scopeHolder.top.toFloat())
+        canvas.clipRect(0, 0, if (showScope) scopeHolder.width else 0, if (showScope) scopeHolder.height else 0)
+        scope.render(canvas, nanos)
+        canvas.restore()
         if (dashboard.visibility == View.VISIBLE) {
             dashboard.testFrameNanos = nanos
             canvas.save()
@@ -139,16 +166,12 @@ internal class FrameComposer(
             dashboard.draw(canvas)
             canvas.restore()
         }
-        dashboardNanos += System.nanoTime() - dashboardStart
         if (footerHeight > 0) {
-            drawFooter(positionMs)
+            drawFooter(canvas, positionMs)
         }
-        target.rewind()
-        picture.copyPixelsToBuffer(target)
-        target.rewind()
     }
 
-    private fun drawFooter(positionMs: Long) {
+    private fun drawFooter(canvas: Canvas, positionMs: Long) {
         val top = panelHeight.toFloat()
         canvas.drawRect(0f, top, width.toFloat(), height.toFloat(), Paint().apply { color = background })
         val left = PADDING_DP * density
@@ -220,8 +243,10 @@ internal class FrameComposer(
 
     fun release() {
         scope.release()
-        picture.recycle()
-        scopePicture.recycle()
+        gpu?.close()
+        if (hasPicture) {
+            picture.recycle()
+        }
     }
 
     private fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
