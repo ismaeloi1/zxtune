@@ -181,6 +181,13 @@ namespace Media
       Set("transfer-characteristics", "1");
       Set("matrix-coefficients", "1");
       Set("color-range", "0");
+#if defined(__aarch64__)
+      // SVE/SVE2 kernels are measured slower than Neon ones on Snapdragon 8+ Gen 1 (128-bit vectors)
+      if (params.find("asm=") == String::npos)
+      {
+        Set("asm", "neon_i8mm");
+      }
+#endif
       for (std::size_t pos = 0; pos < params.size();)
       {
         auto end = params.find(':', pos);

@@ -12,7 +12,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.os.Build
 import android.util.TypedValue
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -24,8 +23,6 @@ import app.zxtune.ui.views.ScopePanelLayout
 import app.zxtune.ui.views.SidDashboardView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-
-private val LOG = app.zxtune.Logger("FrameComposer")
 
 /**
  * Text of now playing information block drawn below visualization
@@ -86,15 +83,8 @@ internal class FrameComposer(
         }
     }
 
-    // GPU rendering by the same engine as UI (Android 10+), software canvas otherwise
-    private var gpu = if (Build.VERSION.SDK_INT >= 29) GpuSurface.create(width, height) else null
-    private val picture by lazy { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }
-    private val pictureCanvas by lazy { Canvas(picture) }
-    private var hasPicture = false
-
-    /** Rendering on GPU, for statistics */
-    val isHardware
-        get() = gpu != null
+    private val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(picture)
 
     /** RGBA bytes of the last composed picture */
     val pixels: ByteBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
@@ -120,7 +110,7 @@ internal class FrameComposer(
         )
     }
 
-    /** Total time of pictures composition, ns */
+    /** Total time of oscilloscope (GPU submission and readback) and of other parts, ns */
     var scopeNanos = 0L
         private set
     var dashboardNanos = 0L
@@ -132,32 +122,48 @@ internal class FrameComposer(
      */
     fun compose(nanos: Long, positionMs: Long, target: ByteBuffer = pixels) {
         val start = System.nanoTime()
-        val surface = gpu
-        val drawn = surface != null && runCatching { surface.draw(target) { draw(it, nanos, positionMs) } }
-            .onFailure {
-                // drivers differ: software rendering is slower but works everywhere
-                LOG.w(it) { "GPU rendering failed, fallback to software" }
-                surface.close()
-                gpu = null
-            }.isSuccess
-        if (!drawn) {
-            hasPicture = true
-            draw(pictureCanvas, nanos, positionMs)
+        if (scope.isVulkan) {
+            // GPU draws oscilloscope while CPU draws the rest, then its rows replace the empty area
+            scope.start(nanos, showScope)
+            val scopeEnd = System.nanoTime()
+            drawParts(canvas, nanos, positionMs)
+            target.rewind()
+            picture.copyPixelsToBuffer(target)
+            val partsEnd = System.nanoTime()
+            if (showScope) {
+                scope.finish(target, (scopeHolder.top * width + scopeHolder.left) * 4, stride)
+            }
+            target.rewind()
+            val end = System.nanoTime()
+            scopeNanos += (scopeEnd - start) + (end - partsEnd)
+            dashboardNanos += partsEnd - scopeEnd
+        } else {
+            canvas.drawColor(Color.BLACK)
+            canvas.save()
+            canvas.translate(scopeHolder.left.toFloat(), scopeHolder.top.toFloat())
+            // data are requested anyway: dashboard gauges come with waveforms, so hidden oscilloscope is clipped out
+            canvas.clipRect(0, 0, if (showScope) scopeHolder.width else 0, if (showScope) scopeHolder.height else 0)
+            scope.render(canvas, nanos)
+            canvas.restore()
+            val scopeEnd = System.nanoTime()
+            drawParts(canvas, nanos, positionMs)
             target.rewind()
             picture.copyPixelsToBuffer(target)
             target.rewind()
+            scopeNanos += scopeEnd - start
+            dashboardNanos += System.nanoTime() - scopeEnd
         }
-        scopeNanos += System.nanoTime() - start
     }
 
-    private fun draw(canvas: Canvas, nanos: Long, positionMs: Long) {
-        canvas.drawColor(Color.BLACK)
-        // data are requested anyway: dashboard gauges come with waveforms, so hidden oscilloscope is clipped out
-        canvas.save()
-        canvas.translate(scopeHolder.left.toFloat(), scopeHolder.top.toFloat())
-        canvas.clipRect(0, 0, if (showScope) scopeHolder.width else 0, if (showScope) scopeHolder.height else 0)
-        scope.render(canvas, nanos)
-        canvas.restore()
+    /** Rendered by Vulkan */
+    val isHardware
+        get() = scope.isVulkan
+
+    // everything except of oscilloscope
+    private fun drawParts(canvas: Canvas, nanos: Long, positionMs: Long) {
+        if (scope.isVulkan) {
+            canvas.drawColor(Color.BLACK)
+        }
         if (dashboard.visibility == View.VISIBLE) {
             dashboard.testFrameNanos = nanos
             canvas.save()
@@ -243,10 +249,7 @@ internal class FrameComposer(
 
     fun release() {
         scope.release()
-        gpu?.close()
-        if (hasPicture) {
-            picture.recycle()
-        }
+        picture.recycle()
     }
 
     private fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)

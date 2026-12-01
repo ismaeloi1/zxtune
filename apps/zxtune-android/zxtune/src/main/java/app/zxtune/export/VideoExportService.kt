@@ -157,6 +157,9 @@ class VideoExportService : LifecycleService() {
             progress.composeMs,
             progress.encodeMs,
             progress.waitMs,
+            progress.scopeMs,
+            progress.partsMs,
+            if (progress.isGpu) "Vulkan" else "CPU",
         )
         LOG.d { "$text $stages" }
         notification.builder.setProgress(100, percent, false).setContentText(text)

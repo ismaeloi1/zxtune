@@ -9,6 +9,7 @@
  **/
 
 #include "apps/zxtune-android/zxtune/src/main/vulkan/driver.h"
+#include "apps/zxtune-android/zxtune/src/main/vulkan/memory_target.h"
 #include "apps/zxtune-android/zxtune/src/main/vulkan/swapchain.h"
 
 #include <android/log.h>
@@ -25,13 +26,21 @@ namespace VulkanScope
   {
     ANativeWindow* Window = nullptr;
     std::unique_ptr<Swapchain> Chain;
+    //! video export target instead of window
+    std::unique_ptr<Offscreen> Memory;
     std::vector<int16_t> Samples;
     std::vector<float> Shapes;
+
+    ScopeRenderer& Renderer()
+    {
+      return Chain ? Chain->Renderer() : Memory->Renderer();
+    }
 
     ~Context()
     {
       // surface is destroyed before window release
       Chain.reset();
+      Memory.reset();
       if (Window)
       {
         ANativeWindow_release(Window);
@@ -141,7 +150,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_setBackground(J
         {
           throw Error("Invalid background");
         }
-        FromHandle(handle)->Chain->Renderer().SetBackground(data, width, height, stride);
+        FromHandle(handle)->Renderer().SetBackground(data, width, height, stride);
         return jint(0);
       },
       RESULT_ERROR);
@@ -159,7 +168,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_setAtlas(JNIEnv
         {
           throw Error("Invalid atlas");
         }
-        FromHandle(handle)->Chain->Renderer().SetAtlas(data, width, height, stride);
+        FromHandle(handle)->Renderer().SetAtlas(data, width, height, stride);
         return jint(0);
       },
       RESULT_ERROR);
@@ -176,7 +185,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_setTraces(JNIEn
         float data[ScopeRenderer::MAX_CHANNELS * 4];
         const auto used = std::min<jint>(count, ScopeRenderer::MAX_CHANNELS);
         env->GetFloatArrayRegion(traces, 0, used * 4, data);
-        FromHandle(handle)->Chain->Renderer().SetTraces(data, used, width, height);
+        FromHandle(handle)->Renderer().SetTraces(data, used, width, height);
         return jint(0);
       },
       RESULT_ERROR);
@@ -221,4 +230,78 @@ EXPORTED void JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_destroy(JNIEnv*
                                                                          jlong handle)
 {
   delete FromHandle(handle);
+}
+
+EXPORTED jlong JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_createOffscreen(JNIEnv* env, jobject /*self*/,
+                                                                                  jint width, jint height,
+                                                                                  jstring driverDir, jstring driverName,
+                                                                                  jstring hooksDir, jstring tempDir)
+{
+  const DriverParameters driver{ToString(env, driverDir), ToString(env, driverName), ToString(env, hooksDir),
+                                ToString(env, tempDir)};
+  return Call(
+      "createOffscreen",
+      [&]() {
+        auto ctx = std::make_unique<Context>();
+        // no surface: any device with graphics queue
+        auto device = std::make_unique<Device>(OpenDriver(driver), Device::Options());
+        ctx->Memory = std::make_unique<Offscreen>(std::move(device), width, height);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "Created offscreen %dx%d: %s", width, height,
+                            ctx->Memory->Dev().GetDescription().c_str());
+        return reinterpret_cast<jlong>(ctx.release());
+      },
+      jlong(0));
+}
+
+EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_startOffscreen(JNIEnv* env, jobject /*self*/,
+                                                                                jlong handle, jshortArray samples,
+                                                                                jint channels, jint points,
+                                                                                jint gainPercent, jfloatArray shapes,
+                                                                                jint shapesCount)
+{
+  return Call(
+      "startOffscreen",
+      [&]() {
+        const auto size = env->GetArrayLength(samples);
+        if (channels < 0 || points < 0 || jlong(channels) * points > size)
+        {
+          throw Error("Invalid samples");
+        }
+        const auto floats = jlong(shapesCount) * ScopeRenderer::SHAPE_FLOATS;
+        if (shapesCount < 0 || shapesCount > jint(ScopeRenderer::MAX_SHAPES)
+            || (shapesCount && (!shapes || floats > env->GetArrayLength(shapes))))
+        {
+          throw Error("Invalid shapes");
+        }
+        auto* ctx = FromHandle(handle);
+        ctx->Samples.resize(std::size_t(channels) * points);
+        env->GetShortArrayRegion(samples, 0, channels * points, ctx->Samples.data());
+        ctx->Shapes.resize(std::size_t(floats));
+        if (floats)
+        {
+          env->GetFloatArrayRegion(shapes, 0, static_cast<jsize>(floats), ctx->Shapes.data());
+        }
+        ctx->Memory->Start(ctx->Samples.data(), channels, points, gainPercent, ctx->Shapes.data(),
+                           static_cast<uint32_t>(shapesCount));
+        return jint(0);
+      },
+      RESULT_ERROR);
+}
+
+EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_finishOffscreen(JNIEnv* env, jobject /*self*/,
+                                                                                 jlong handle, jobject target,
+                                                                                 jint offset, jint stride)
+{
+  return Call(
+      "finishOffscreen",
+      [&]() {
+        auto* data = static_cast<uint8_t*>(env->GetDirectBufferAddress(target));
+        if (!data || offset < 0 || stride <= 0)
+        {
+          throw Error("Invalid target");
+        }
+        FromHandle(handle)->Memory->Finish(data + offset, stride);
+        return jint(0);
+      },
+      RESULT_ERROR);
 }

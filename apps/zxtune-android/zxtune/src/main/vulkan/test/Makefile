@@ -5,6 +5,6 @@
 binary_name := vulkan_scope_test
 dirs.root := ../../../../../../..
 
-source_files := ../api.cpp ../device.cpp ../renderer.cpp offscreen.cpp
+source_files := ../api.cpp ../device.cpp ../renderer.cpp ../memory_target.cpp offscreen.cpp
 
 include $(dirs.root)/makefile.mak

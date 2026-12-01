@@ -5,7 +5,7 @@
     <string name="video_export_started">Video export started, see the notification</string>
     <string name="video_export_running">Exporting video…</string>
     <string name="video_export_progress">%1$d%% · %2$.1f fps · %3$.1f MB</string>
-    <string name="video_export_stages">emulation %1$.1f · picture %2$.1f · encoding %3$.1f · waiting %4$.1f ms/frame</string>
+    <string name="video_export_stages">emulation %1$.1f · picture %2$.1f (oscilloscope %5$.1f on %7$s, rest %6$.1f) · encoding %3$.1f · waiting %4$.1f ms/frame</string>
     <string name="video_export_done">Video exported</string>
     <string name="video_export_failed">Video export failed: %1$s</string>
     <string name="video_export_unsupported">Video export requires a 64-bit device</string>

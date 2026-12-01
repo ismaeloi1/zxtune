@@ -8,6 +8,7 @@
  *
  **/
 
+#include "apps/zxtune-android/zxtune/src/main/vulkan/memory_target.h"
 #include "apps/zxtune-android/zxtune/src/main/vulkan/renderer.h"
 
 #include <algorithm>
@@ -709,6 +710,29 @@ namespace VulkanScope
               << Us(write).count() / frames << "us), with GPU wait " << Us(total).count() / frames << "us/frame"
               << std::endl;
   }
+  // Video export path: rendering into host memory with overlapped CPU work
+  void RenderExport(Library::Ptr lib, const std::string& path, uint32_t frames)
+  {
+    const VkExtent2D extent = {1080, 1200};
+    Offscreen offscreen(std::make_unique<Device>(std::move(lib), Device::Options()), extent.width, extent.height);
+    TestScene scene(extent.width, extent.height);
+    auto& renderer = offscreen.Renderer();
+    renderer.SetBackground(scene.Background.data(), extent.width, extent.height, extent.width);
+    renderer.SetTraces(scene.Traces.data(), TestScene::CHANNELS, extent.width, extent.height);
+    std::vector<int16_t> samples(TestScene::CHANNELS * TestScene::POINTS);
+    std::vector<uint8_t> pixels(std::size_t(extent.width) * extent.height * 4);
+    const auto start = std::chrono::steady_clock::now();
+    for (uint32_t frame = 0; frame < frames; ++frame)
+    {
+      TestScene::Samples(frame, samples.data());
+      offscreen.Start(samples.data(), TestScene::CHANNELS, TestScene::POINTS, 100, nullptr, 0);
+      offscreen.Finish(pixels.data(), extent.width * 4);
+    }
+    const auto spent = std::chrono::steady_clock::now() - start;
+    PngWriter::Write(path, pixels.data(), extent.width, extent.height);
+    std::cout << path << ": " << frames << " frames, "
+              << std::chrono::duration<double, std::milli>(spent).count() / frames << "ms/frame" << std::endl;
+  }
 }  // namespace VulkanScope
 
 int main(int argc, char** argv)
@@ -722,6 +746,12 @@ int main(int argc, char** argv)
     {
       std::cout << "No Vulkan library" << std::endl;
       return 1;
+    }
+    using namespace VulkanScope;
+    if (argc > 3 && std::string(argv[3]) == "export")
+    {
+      RenderExport(lib, dir + "/vk-export.png", 120);
+      return 0;
     }
     const VulkanScope::Device dev(lib, {});
     std::cout << "Device: " << dev.GetDescription() << std::endl;

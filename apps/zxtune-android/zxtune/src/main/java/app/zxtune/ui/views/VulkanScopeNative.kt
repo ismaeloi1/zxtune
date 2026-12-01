@@ -73,5 +73,36 @@ internal object VulkanScopeNative {
         shapesCount: Int,
     ): Int
 
+    /**
+     * Rendering into memory for video export, see [startOffscreen] and [finishOffscreen]
+     * @return handle or 0 on error
+     */
+    external fun createOffscreen(
+        width: Int,
+        height: Int,
+        driverDir: String?,
+        driverName: String?,
+        hooksDir: String?,
+        tempDir: String?,
+    ): Long
+
+    /**
+     * Submits picture without waiting, so caller may draw other parts meanwhile
+     */
+    external fun startOffscreen(
+        handle: Long,
+        samples: ShortArray,
+        channels: Int,
+        points: Int,
+        gainPercent: Int,
+        shapes: FloatArray,
+        shapesCount: Int,
+    ): Int
+
+    /**
+     * Waits for picture started by [startOffscreen] and copies RGBA rows into direct buffer
+     */
+    external fun finishOffscreen(handle: Long, target: ByteBuffer, offset: Int, stride: Int): Int
+
     external fun destroy(handle: Long)
 }

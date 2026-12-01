@@ -39,6 +39,10 @@ internal class VideoExporter(private val context: Context) {
         val composeMs: Float = 0f,
         val encodeMs: Float = 0f,
         val waitMs: Float = 0f,
+        /** Picture parts: oscilloscope and the rest (dashboard, information), ms */
+        val scopeMs: Float = 0f,
+        val partsMs: Float = 0f,
+        val isGpu: Boolean = false,
     )
 
     /**
@@ -127,6 +131,9 @@ internal class VideoExporter(private val context: Context) {
                                         composeNanos / 1e6f / done,
                                         encoder.encodeNanos / 1e6f / done,
                                         encoder.waitNanos / 1e6f / done,
+                                        composer.scopeNanos / 1e6f / done,
+                                        composer.dashboardNanos / 1e6f / done,
+                                        composer.isHardware,
                                     ),
                                 )
                             }
