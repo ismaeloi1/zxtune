@@ -145,7 +145,7 @@ namespace Jni
   };
 
   template<class Func>
-  typename std::result_of<Func()>::type Call(JNIEnv* env, Func f)
+  std::invoke_result_t<Func> Call(JNIEnv* env, Func f)
   {
     try
     {
@@ -171,6 +171,6 @@ namespace Jni
     {
       Throw(env, "Unknown error");
     }
-    return DefaultReturn<typename std::result_of<Func()>::type>::Get();
+    return DefaultReturn<std::invoke_result_t<Func>>::Get();
   }
 }  // namespace Jni

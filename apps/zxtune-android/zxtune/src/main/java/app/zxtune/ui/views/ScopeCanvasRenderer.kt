@@ -27,7 +27,8 @@ internal class ScopeCanvasRenderer(private val context: Context, var filterSetti
     private val path = Path()
     private val tracePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        strokeWidth = LINE_WIDTH_PX
+        // antialiased hairline: 3 times cheaper than stroking of 1.5px path, the slowest part of export picture
+        strokeWidth = 0f
         style = Paint.Style.STROKE
         strokeJoin = Paint.Join.ROUND
     }
@@ -114,10 +115,5 @@ internal class ScopeCanvasRenderer(private val context: Context, var filterSetti
     fun release() {
         background?.recycle()
         background = null
-    }
-
-    private companion object {
-        // as GPU backends
-        const val LINE_WIDTH_PX = 1.5f
     }
 }
