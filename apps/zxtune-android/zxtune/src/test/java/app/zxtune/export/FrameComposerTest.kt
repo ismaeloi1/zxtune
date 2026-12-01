@@ -8,6 +8,10 @@ import app.zxtune.playback.FrameResult
 import app.zxtune.playback.Visualizer
 import app.zxtune.ui.OscilloscopeSettings
 import app.zxtune.ui.views.FilterSettings
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,9 +19,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * Pictures of video export as composed offscreen: oscilloscope, dashboard and now playing information. Images are
@@ -27,6 +28,11 @@ import kotlin.math.sin
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w411dp-h915dp-night-xxhdpi")
 class FrameComposerTest {
+
+    private val composers = ArrayList<FrameComposer>()
+
+    @After
+    fun tearDown() = composers.forEach { it.release() }
 
     private val ctx = ContextThemeWrapper(ApplicationProvider.getApplicationContext(), R.style.CustomTheme)
 
@@ -71,8 +77,8 @@ class FrameComposerTest {
         durationMs = 180_000,
     )
 
-    private fun compose(name: String, footer: FooterMode, width: Int = 1080, height: Int = 1350): FrameComposer {
-        val composer = FrameComposer(ctx, width, height, footer, info, visual, true)
+    private fun compose(name: String, parts: Set<VideoPart>, width: Int = 1080, height: Int = 1350): FrameComposer {
+        val composer = FrameComposer(ctx, width, height, parts, info, visual, true).also { composers += it }
         val src = FakeVisualizer()
         composer.configure(src)
         repeat(3) {
@@ -104,28 +110,47 @@ class FrameComposerTest {
 
     @Test
     fun `sizes are aligned for encoder`() {
-        val composer = compose("hidden", FooterMode.HIDDEN, 1083, 1349)
+        val composer = compose("hidden", VISUAL, 1083, 1349)
         assertEquals(1080, composer.width)
-        assertEquals(1344, composer.height)
+        assertEquals(1352, composer.height)
         assertEquals(composer.width * 4, composer.stride)
         assertEquals(composer.width * composer.height * 4, composer.pixels.capacity())
     }
 
     @Test
     fun `oscilloscope traces are drawn`() {
-        val composer = compose("normal", FooterMode.NORMAL)
+        val composer = compose("normal", VideoPart.DEFAULT)
         // 16:9 oscilloscope at the top
         assertTrue(litPixels(composer, 0, 1080 * 9 / 16) > 500)
     }
 
     @Test
     fun `footer adds height`() {
-        val hidden = compose("hidden", FooterMode.HIDDEN)
-        val normal = compose("normal", FooterMode.NORMAL)
-        val expanded = compose("expanded", FooterMode.EXPANDED)
+        val hidden = compose("hidden", VISUAL)
+        val normal = compose("normal", VideoPart.DEFAULT)
+        val expanded = compose("expanded", VideoPart.entries.toSet())
         assertTrue(normal.height > hidden.height)
         assertTrue(expanded.height > normal.height)
         // title text and progress bar
         assertTrue(litPixels(normal, hidden.height, normal.height) > 20)
+    }
+
+    @Test
+    fun `information only`() {
+        val composer = compose("info-only", setOf(VideoPart.TITLE, VideoPart.AUTHOR, VideoPart.PROGRESS))
+        assertTrue(composer.height in 64 until 1350 / 2)
+        assertTrue(litPixels(composer, 0, composer.height) > 20)
+    }
+
+    @Test
+    fun `dashboard without oscilloscope takes the panel`() {
+        val composer = compose("dashboard-only", setOf(VideoPart.DASHBOARD))
+        assertEquals(1352, composer.height)
+        // no traces at the top
+        assertEquals(0, litPixels(composer, 0, 1080 * 9 / 16))
+    }
+
+    private companion object {
+        val VISUAL = setOf(VideoPart.OSCILLOSCOPE, VideoPart.DASHBOARD)
     }
 }

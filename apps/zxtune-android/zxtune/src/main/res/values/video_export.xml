@@ -12,7 +12,8 @@
     <string name="video_export_preset">AV1 encoder (SVT-AV1)</string>
     <string name="video_export_fps">Frame rate</string>
     <string name="video_export_fps_value">%1$d fps</string>
-    <string name="video_export_footer">Now playing information</string>
+    <string name="video_export_parts">Shown in video</string>
+    <string name="video_export_nothing">Check at least one part</string>
     <string name="video_export_audio">Opus audio</string>
     <string name="video_export_audio_value">%1$d kbps</string>
     <string name="video_export_size">Picture: %1$d × %2$d, as on screen</string>
@@ -24,10 +25,13 @@
         <item>Smallest file</item>
         <item>Custom SVT-AV1 parameters</item>
     </string-array>
-    <!-- see FooterMode -->
-    <string-array name="video_export_footers">
-        <item>Hidden</item>
-        <item>Visible</item>
-        <item>Visible, expanded</item>
+    <!-- see VideoPart -->
+    <string-array name="video_export_parts">
+        <item>Oscilloscope</item>
+        <item>Chip dashboard</item>
+        <item>Title</item>
+        <item>Author</item>
+        <item>Chips and emulation lines</item>
+        <item>Progress bar and time</item>
     </string-array>
 </resources>

@@ -30,7 +30,7 @@ import java.nio.ByteOrder
 class FooterInfo(
     val title: String,
     val author: String,
-    /** Chips, format and technical lines, shown in [FooterMode.EXPANDED] */
+    /** Chips, format and technical lines, see [VideoPart.DETAILS] */
     val details: List<String>,
     /** Total length for progress bar, ms */
     val durationMs: Long,
@@ -38,24 +38,29 @@ class FooterInfo(
 
 /**
  * Composes pictures of the same layout as now playing screen: oscilloscope at the top (16:9 scaled by user's
- * setting), chip's dashboard below and optional information block at the bottom.
- * @param width,height size of visualization panel at the moment of export start (respects user's layout)
+ * setting), chip's dashboard below and information block at the bottom, each part only if checked by user.
+ * @param panelWidth,panelHeight size of visualization panel at the moment of export start (respects user's layout)
+ * @param hasDashboard dashboard is displayed on screen (else oscilloscope takes the whole panel)
  */
 internal class FrameComposer(
     private val context: Context,
     panelWidth: Int,
     panelHeight: Int,
-    private val footer: FooterMode,
+    private val parts: Set<VideoPart>,
     private val info: FooterInfo,
     private val visual: OscilloscopeSettings.Snapshot,
-    showDashboard: Boolean,
+    hasDashboard: Boolean,
 ) {
+    private val showScope = VideoPart.OSCILLOSCOPE in parts
+    private val showDashboard = VideoPart.DASHBOARD in parts && hasDashboard
     private val density = context.resources.displayMetrics.density
     private val footerHeight = footerHeight()
 
     /** Even sizes as required by 4:2:0 subsampling, multiple of 8 for encoder efficiency */
     val width = panelWidth and 7.inv()
-    val height = (panelHeight + footerHeight) and 7.inv()
+
+    // rounded up, so the information block always fits
+    val height = (maxOf((if (showScope || showDashboard) panelHeight else 0) + footerHeight, MIN_HEIGHT) + 7) and 7.inv()
     private val panelHeight = height - footerHeight
 
     private val scope = ExportScope(context, visual.filterSettings)
@@ -71,6 +76,11 @@ internal class FrameComposer(
         it.addView(dashboard)
         it.measure(exactly(width), exactly(this.panelHeight))
         it.layout(0, 0, width, this.panelHeight)
+        // dashboard alone takes the whole panel
+        if (!showScope && showDashboard) {
+            dashboard.measure(exactly(width), exactly(this.panelHeight))
+            dashboard.layout(0, 0, width, this.panelHeight)
+        }
     }
 
     private val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -107,8 +117,11 @@ internal class FrameComposer(
      */
     fun compose(nanos: Long, positionMs: Long) {
         canvas.drawColor(Color.BLACK)
+        // data are requested anyway: dashboard gauges come with waveforms
         scope.render(Canvas(scopePicture), nanos)
-        canvas.drawBitmap(scopePicture, scopeHolder.left.toFloat(), scopeHolder.top.toFloat(), null)
+        if (showScope) {
+            canvas.drawBitmap(scopePicture, scopeHolder.left.toFloat(), scopeHolder.top.toFloat(), null)
+        }
         if (dashboard.visibility == View.VISIBLE) {
             dashboard.testFrameNanos = nanos
             canvas.save()
@@ -135,12 +148,17 @@ internal class FrameComposer(
             canvas.drawText(ellipsize(text, paint, width - 2 * left), left, y, paint)
             y += paint.descent() + LINE_GAP_DP * density
         }
-        if (footer == FooterMode.EXPANDED) {
+        if (VideoPart.DETAILS in parts) {
             info.details.take(MAX_DETAILS).forEach { line(it, detailsPaint) }
         }
-        line(info.title, titlePaint)
-        if (info.author.isNotEmpty()) {
+        if (VideoPart.TITLE in parts) {
+            line(info.title, titlePaint)
+        }
+        if (VideoPart.AUTHOR in parts && info.author.isNotEmpty()) {
             line(info.author, authorPaint)
+        }
+        if (VideoPart.PROGRESS !in parts) {
+            return
         }
         // progress bar with elapsed and total time, as seek bar
         val barY = height - (BAR_BOTTOM_DP * density)
@@ -156,19 +174,22 @@ internal class FrameComposer(
     }
 
     private fun footerHeight(): Int {
-        if (footer == FooterMode.HIDDEN) {
+        if (parts.none { it.isFooter }) {
             return 0
         }
-        val title = textPaint(20f, 0)
-        val author = textPaint(14f, 0)
-        val details = textPaint(12f, 0)
         fun lineHeight(p: Paint) = p.descent() - p.ascent() + LINE_GAP_DP * density
-        var h = 2 * PADDING_DP * density + lineHeight(title) + BAR_AREA_DP * density
-        if (info.author.isNotEmpty()) {
-            h += lineHeight(author)
+        var h = 2 * PADDING_DP * density
+        if (VideoPart.TITLE in parts) {
+            h += lineHeight(textPaint(20f, 0))
         }
-        if (footer == FooterMode.EXPANDED) {
-            h += lineHeight(details) * info.details.take(MAX_DETAILS).size
+        if (VideoPart.AUTHOR in parts && info.author.isNotEmpty()) {
+            h += lineHeight(textPaint(14f, 0))
+        }
+        if (VideoPart.DETAILS in parts) {
+            h += lineHeight(textPaint(12f, 0)) * info.details.take(MAX_DETAILS).size
+        }
+        if (VideoPart.PROGRESS in parts) {
+            h += BAR_AREA_DP * density
         }
         return h.toInt()
     }
@@ -202,6 +223,9 @@ internal class FrameComposer(
         const val BAR_BOTTOM_DP = 14f
         const val BAR_HEIGHT_DP = 4f
         const val MAX_DETAILS = 4
+
+        // encoder's minimum
+        const val MIN_HEIGHT = 64
         const val ELLIPSIS = "…"
 
         fun formatTime(ms: Long): String {

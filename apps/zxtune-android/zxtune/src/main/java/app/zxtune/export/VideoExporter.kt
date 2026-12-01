@@ -65,7 +65,7 @@ internal class VideoExporter(private val context: Context) {
                     durationMs = durationMs,
                 )
                 val composer = withContext(Dispatchers.Main) {
-                    FrameComposer(context, panelWidth, panelHeight, settings.footer, info, visual, showDashboard)
+                    FrameComposer(context, panelWidth, panelHeight, settings.parts, info, visual, showDashboard)
                 }
                 try {
                     val encoder = JniVideoExport(

@@ -31,11 +31,22 @@ enum class EncoderPreset(val parameters: String) {
     CUSTOM(""),
 }
 
-/** Now playing information below visualization, as in now playing screen */
-enum class FooterMode {
-    HIDDEN,
-    NORMAL,
-    EXPANDED,
+/** Parts of picture, each one is shown in video if checked */
+enum class VideoPart {
+    OSCILLOSCOPE,
+    DASHBOARD,
+    TITLE,
+    AUTHOR,
+    DETAILS,
+    PROGRESS,
+    ;
+
+    val isFooter
+        get() = this >= TITLE
+
+    companion object {
+        val DEFAULT = setOf(OSCILLOSCOPE, DASHBOARD, TITLE, AUTHOR, PROGRESS)
+    }
 }
 
 data class VideoExportSettings(
@@ -43,7 +54,7 @@ data class VideoExportSettings(
     val preset: EncoderPreset = EncoderPreset.PERFORMANCE,
     val customParameters: String = DEFAULT_CUSTOM,
     val fps: Int = 60,
-    val footer: FooterMode = FooterMode.NORMAL,
+    val parts: Set<VideoPart> = VideoPart.DEFAULT,
     val audioBitrate: Int = 192_000,
 ) {
     val encoderParameters
@@ -54,7 +65,7 @@ data class VideoExportSettings(
         putString(KEY_PRESET, preset.name)
         putString(KEY_CUSTOM, customParameters)
         putInt(KEY_FPS, fps)
-        putString(KEY_FOOTER, footer.name)
+        putStringSet(KEY_PARTS, parts.mapTo(HashSet()) { it.name })
         putInt(KEY_AUDIO_BITRATE, audioBitrate)
     }
 
@@ -68,7 +79,7 @@ data class VideoExportSettings(
         private const val KEY_PRESET = PREFIX + "preset"
         private const val KEY_CUSTOM = PREFIX + "custom"
         private const val KEY_FPS = PREFIX + "fps"
-        private const val KEY_FOOTER = PREFIX + "footer"
+        private const val KEY_PARTS = PREFIX + "parts"
         private const val KEY_AUDIO_BITRATE = PREFIX + "audio_bitrate"
 
         fun load(prefs: SharedPreferences) = VideoExportSettings(
@@ -76,7 +87,9 @@ data class VideoExportSettings(
             preset = enumOf(prefs.getString(KEY_PRESET, null), EncoderPreset.PERFORMANCE),
             customParameters = prefs.getString(KEY_CUSTOM, null) ?: DEFAULT_CUSTOM,
             fps = prefs.getInt(KEY_FPS, 60).takeIf { it in FRAME_RATES } ?: 60,
-            footer = enumOf(prefs.getString(KEY_FOOTER, null), FooterMode.NORMAL),
+            parts = prefs.getStringSet(KEY_PARTS, null)?.let { names ->
+                VideoPart.entries.filterTo(HashSet()) { it.name in names }
+            } ?: VideoPart.DEFAULT,
             audioBitrate = prefs.getInt(KEY_AUDIO_BITRATE, 192_000).takeIf { it in AUDIO_BITRATES } ?: 192_000,
         )
 

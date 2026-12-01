@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
@@ -63,8 +64,9 @@ class VideoExportFragment : DialogFragment() {
             hint = VideoExportSettings.DEFAULT_CUSTOM
         }
         fun updateInfo() {
-            val composerHeight = panelHeight + if (settings.footer == FooterMode.HIDDEN) 0 else footerEstimate()
-            sizeView.text = getString(R.string.video_export_size, panelWidth and 7.inv(), composerHeight and 7.inv())
+            val visual = VideoPart.OSCILLOSCOPE in settings.parts || VideoPart.DASHBOARD in settings.parts
+            val composerHeight = (if (visual) panelHeight else 0) + footerEstimate()
+            sizeView.text = getString(R.string.video_export_size, panelWidth and 7.inv(), maxOf(composerHeight, 64) and 7.inv())
             custom.isVisible = settings.preset == EncoderPreset.CUSTOM
         }
         content.addSpinner(
@@ -86,13 +88,20 @@ class VideoExportFragment : DialogFragment() {
             VideoExportSettings.FRAME_RATES.map { getString(R.string.video_export_fps_value, it) },
             VideoExportSettings.FRAME_RATES.indexOf(settings.fps),
         ) { settings = settings.copy(fps = VideoExportSettings.FRAME_RATES[it]) }
-        content.addSpinner(
-            R.string.video_export_footer,
-            resources.getStringArray(R.array.video_export_footers).toList(),
-            settings.footer.ordinal,
-        ) {
-            settings = settings.copy(footer = FooterMode.entries[it])
-            updateInfo()
+        content.addView(TextView(ctx).apply {
+            setText(R.string.video_export_parts)
+            setPadding(0, (resources.displayMetrics.density * 8).toInt(), 0, 0)
+        })
+        val labels = resources.getStringArray(R.array.video_export_parts)
+        VideoPart.entries.forEach { part ->
+            content.addView(CheckBox(ctx).apply {
+                text = labels[part.ordinal]
+                isChecked = part in settings.parts
+                setOnCheckedChangeListener { _, checked ->
+                    settings = settings.copy(parts = if (checked) settings.parts + part else settings.parts - part)
+                    updateInfo()
+                }
+            })
         }
         content.addSpinner(
             R.string.video_export_audio,
@@ -110,6 +119,10 @@ class VideoExportFragment : DialogFragment() {
             .apply {
                 setOnShowListener {
                     getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if (settings.parts.isEmpty()) {
+                            Toast.makeText(ctx, R.string.video_export_nothing, Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
                         settings = settings.copy(customParameters = custom.text.toString().trim())
                         settings.save(prefs)
                         val name = title.ifEmpty { "zxtune" }.replace(Regex("[\\\\/:*?\"<>|]"), "_")
@@ -136,7 +149,19 @@ class VideoExportFragment : DialogFragment() {
         }
     }
 
-    private fun footerEstimate() = (resources.displayMetrics.density * if (settings.footer == FooterMode.EXPANDED) 170 else 110).toInt()
+    // as composed, see FrameComposer
+    private fun footerEstimate(): Int {
+        val parts = settings.parts
+        if (parts.none { it.isFooter }) {
+            return 0
+        }
+        var dp = 24
+        if (VideoPart.TITLE in parts) dp += 30
+        if (VideoPart.AUTHOR in parts) dp += 21
+        if (VideoPart.DETAILS in parts) dp += 2 * 18
+        if (VideoPart.PROGRESS in parts) dp += 40
+        return (resources.displayMetrics.density * dp).toInt()
+    }
 
     private fun ViewGroup.addSpinner(label: Int, items: List<String>, selected: Int, onSelected: (Int) -> Unit) {
         addView(TextView(context).apply {
