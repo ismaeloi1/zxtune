@@ -68,17 +68,19 @@ internal class VideoExporter(private val context: Context) {
                     FrameComposer(context, panelWidth, panelHeight, settings.parts, info, visual, showDashboard)
                 }
                 try {
-                    val encoder = JniVideoExport(
-                        output.detachFd(),
-                        settings.container,
-                        composer.width,
-                        composer.height,
-                        settings.fps,
-                        settings.encoderParameters,
-                        settings.audioBitrate,
-                        info.title,
-                        info.author,
-                    )
+                    val encoder = EncoderThread(context, composer.width * composer.height * 4) {
+                        JniVideoExport(
+                            output.detachFd(),
+                            settings.container,
+                            composer.width,
+                            composer.height,
+                            settings.fps,
+                            settings.encoderParameters,
+                            settings.audioBitrate,
+                            info.title,
+                            info.author,
+                        )
+                    }
                     encoder.use {
                         val fps = settings.fps
                         val frames = maxOf(1L, durationMs * fps / 1000)
@@ -91,10 +93,11 @@ internal class VideoExporter(private val context: Context) {
                             val samples = ((frame + 1) * JniVideoExport.SAMPLE_RATE / fps - frame * JniVideoExport.SAMPLE_RATE / fps).toInt()
                             val buffer = buffers.getOrPut(samples) { ShortArray(samples * 2) }
                             val hasMore = player.render(buffer)
-                            encoder.addAudio(buffer, samples)
                             rendered += samples
-                            composer.compose(frame * 1_000_000_000L / fps, rendered * 1000 / JniVideoExport.SAMPLE_RATE)
-                            encoder.addFrame(composer.pixels, composer.stride)
+                            encoder.submit(buffer, samples) { target ->
+                                composer.compose(frame * 1_000_000_000L / fps, rendered * 1000 / JniVideoExport.SAMPLE_RATE, target)
+                                composer.stride
+                            }
                             if (frame % PROGRESS_PERIOD == 0L || !hasMore) {
                                 val elapsed = (System.nanoTime() - started) / 1e9f
                                 onProgress(Progress(frame + 1, frames, encoder.size, (frame + 1) / maxOf(elapsed, 0.001f)))

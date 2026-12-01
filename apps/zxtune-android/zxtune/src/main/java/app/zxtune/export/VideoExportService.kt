@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.provider.DocumentsContract
 import android.view.ContextThemeWrapper
 import androidx.core.app.NotificationCompat
@@ -24,9 +25,11 @@ import app.zxtune.Logger
 import app.zxtune.R
 import app.zxtune.device.ui.Notifications
 import app.zxtune.utils.getParcelableExtraCompat
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -91,13 +94,27 @@ class VideoExportService : LifecycleService() {
         width: Int,
         height: Int,
         showDashboard: Boolean,
-    ): Long = withContext(Dispatchers.Default) {
-        val ctx = ContextThemeWrapper(applicationContext, R.style.CustomTheme)
-        val fd = contentResolver.openFileDescriptor(target, "rw") ?: error("Failed to open output")
+    ): Long {
+        // own thread with raised priority: shared pools must not be affected
+        val executor = Executors.newSingleThreadExecutor { task ->
+            Thread({
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
+                task.run()
+            }, "VideoExport")
+        }
+        val dispatcher = executor.asCoroutineDispatcher()
         try {
-            VideoExporter(ctx).export(source, fd, settings, width, height, showDashboard) { onProgress(it) }
+            return withContext(dispatcher) {
+                val ctx = ContextThemeWrapper(applicationContext, R.style.CustomTheme)
+                val fd = contentResolver.openFileDescriptor(target, "rw") ?: error("Failed to open output")
+                try {
+                    VideoExporter(ctx).export(source, fd, settings, width, height, showDashboard) { onProgress(it) }
+                } finally {
+                    fd.close()
+                }
+            }
         } finally {
-            fd.close()
+            dispatcher.close()
         }
     }
 

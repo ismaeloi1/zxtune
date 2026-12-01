@@ -115,7 +115,7 @@ internal class FrameComposer(
      * Picture of the moment rendered so far
      * @param nanos time of frame, for animations
      */
-    fun compose(nanos: Long, positionMs: Long) {
+    fun compose(nanos: Long, positionMs: Long, target: ByteBuffer = pixels) {
         canvas.drawColor(Color.BLACK)
         // data are requested anyway: dashboard gauges come with waveforms
         scope.render(Canvas(scopePicture), nanos)
@@ -133,9 +133,9 @@ internal class FrameComposer(
         if (footerHeight > 0) {
             drawFooter(positionMs)
         }
-        pixels.rewind()
-        picture.copyPixelsToBuffer(pixels)
-        pixels.rewind()
+        target.rewind()
+        picture.copyPixelsToBuffer(target)
+        target.rewind()
     }
 
     private fun drawFooter(positionMs: Long) {

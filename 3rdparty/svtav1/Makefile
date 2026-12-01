@@ -15,6 +15,8 @@ svtav1.cmake.flags := -G Ninja -DCMAKE_BUILD_TYPE=$(if $(debug),Debug,Release) \
   -DCMAKE_OUTPUT_DIRECTORY=$(svtav1.objs)/out \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DLOG_QUIET=ON -DEXCLUDE_HASH=ON \
   -DCMAKE_POSITION_INDEPENDENT_CODE=$(if $(pic),ON,OFF)
+# NDK toolchain leaves release flags empty: without them everything (thin LTO bitcode included) is built at -O0
+svtav1.cmake.flags += $(if $(debug),,-DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG")
 
 ifeq ($(platform),android)
 svtav1.cmake.flags += -DCMAKE_TOOLCHAIN_FILE=$(android.ndk)/build/cmake/android.toolchain.cmake \
