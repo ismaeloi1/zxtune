@@ -17,18 +17,20 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <deque>
+#include <thread>
 
 namespace Media
 {
-  void ConvertRgbaToI420(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t height, uint8_t* y, uint8_t* u,
-                         uint8_t* v)
+  void ConvertRgbaToI420Rows(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t rowsBegin, uint_t rowsEnd,
+                             uint8_t* y, uint8_t* u, uint8_t* v)
   {
     // BT.709 coefficients scaled to limited range (16..235 for luma, 16..240 for chroma), 16.16 fixed point
     const int32_t YR = 11966, YG = 40254, YB = 4064;
     const int32_t UR = -6597, UG = -22187, UB = 28784;
     const int32_t VR = 28784, VG = -26148, VB = -2636;
-    for (uint_t row = 0; row < height; row += 2)
+    for (uint_t row = rowsBegin; row < rowsEnd; row += 2)
     {
       const auto* line0 = rgba + row * stride;
       const auto* line1 = line0 + stride;
@@ -54,6 +56,24 @@ namespace Media
         uRow[col / 2] = static_cast<uint8_t>(((UR * r + UG * g + UB * b + 131072) >> 18) + 128);
         vRow[col / 2] = static_cast<uint8_t>(((VR * r + VG * g + VB * b + 131072) >> 18) + 128);
       }
+    }
+  }
+
+  void ConvertRgbaToI420(const uint8_t* rgba, std::size_t stride, uint_t width, uint_t height, uint8_t* y, uint8_t* u,
+                         uint8_t* v)
+  {
+    // single thread takes several milliseconds per 1080p picture, comparable with fast presets' frame time
+    const uint_t parts = std::clamp<uint_t>(std::thread::hardware_concurrency(), 1, 4);
+    const uint_t step = ((height / parts) + 1) & ~1u;
+    std::vector<std::thread> workers;
+    for (uint_t begin = step; begin < height; begin += step)
+    {
+      workers.emplace_back(ConvertRgbaToI420Rows, rgba, stride, width, begin, std::min(begin + step, height), y, u, v);
+    }
+    ConvertRgbaToI420Rows(rgba, stride, width, 0, std::min(step, height), y, u, v);
+    for (auto& w : workers)
+    {
+      w.join();
     }
   }
 

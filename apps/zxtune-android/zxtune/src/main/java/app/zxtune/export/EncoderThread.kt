@@ -41,6 +41,15 @@ internal class EncoderThread(
     @Volatile
     private var result = -1L
 
+    /** Total time spent by encoder (conversion and encoding calls), ns */
+    @Volatile
+    var encodeNanos = 0L
+        private set
+
+    /** Total time producer waited for encoder, ns */
+    var waitNanos = 0L
+        private set
+
     // composing thread is the caller's one
     private val producerTid = Process.myTid()
     private val thread = Thread(::run, "VideoEncoder").apply { start() }
@@ -83,6 +92,16 @@ internal class EncoderThread(
     }
 
     private fun takeFree(): Job {
+        free.poll()?.let { return it }
+        val start = System.nanoTime()
+        try {
+            return waitFree()
+        } finally {
+            waitNanos += System.nanoTime() - start
+        }
+    }
+
+    private fun waitFree(): Job {
         while (true) {
             error?.let { throw it }
             free.poll(100, TimeUnit.MILLISECONDS)?.let { return it }
@@ -106,7 +125,9 @@ internal class EncoderThread(
                         encoder.addFrame(job.pixels, job.stride)
                         size = encoder.size
                         free.put(job)
-                        hint.report(System.nanoTime() - start)
+                        val spent = System.nanoTime() - start
+                        encodeNanos += spent
+                        hint.report(spent)
                     }
                 }
             }

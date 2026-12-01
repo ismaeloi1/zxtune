@@ -150,7 +150,17 @@ class VideoExportService : LifecycleService() {
             progress.fps,
             progress.bytes / (1024f * 1024f),
         )
+        // where the time goes: the slowest stage limits the speed
+        val stages = getString(
+            R.string.video_export_stages,
+            progress.emulateMs,
+            progress.composeMs,
+            progress.encodeMs,
+            progress.waitMs,
+        )
+        LOG.d { "$text $stages" }
         notification.builder.setProgress(100, percent, false).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$stages"))
         runCatching { notification.show() }
     }
 

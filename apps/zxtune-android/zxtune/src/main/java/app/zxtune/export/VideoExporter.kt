@@ -29,7 +29,17 @@ private val LOG = Logger(VideoExporter::class.java.name)
  */
 internal class VideoExporter(private val context: Context) {
 
-    class Progress(val frame: Long, val frames: Long, val bytes: Long, val fps: Float)
+    class Progress(
+        val frame: Long,
+        val frames: Long,
+        val bytes: Long,
+        val fps: Float,
+        /** Average per frame: emulation, picture composition, encoding and producer's waiting for encoder, ms */
+        val emulateMs: Float = 0f,
+        val composeMs: Float = 0f,
+        val encodeMs: Float = 0f,
+        val waitMs: Float = 0f,
+    )
 
     /**
      * @param panelWidth,panelHeight size of visualization area on screen
@@ -86,21 +96,39 @@ internal class VideoExporter(private val context: Context) {
                         val frames = maxOf(1L, durationMs * fps / 1000)
                         val buffers = HashMap<Int, ShortArray>()
                         val started = System.nanoTime()
+                        var emulateNanos = 0L
+                        var composeNanos = 0L
                         composer.configure(visualizer)
                         LOG.d { "Export ${composer.width}x${composer.height}@$fps, $frames frames, ${settings.encoderParameters}" }
                         for (frame in 0 until frames) {
                             currentCoroutineContext().ensureActive()
                             val samples = ((frame + 1) * JniVideoExport.SAMPLE_RATE / fps - frame * JniVideoExport.SAMPLE_RATE / fps).toInt()
                             val buffer = buffers.getOrPut(samples) { ShortArray(samples * 2) }
+                            val emulateStart = System.nanoTime()
                             val hasMore = player.render(buffer)
+                            emulateNanos += System.nanoTime() - emulateStart
                             rendered += samples
                             encoder.submit(buffer, samples) { target ->
+                                val composeStart = System.nanoTime()
                                 composer.compose(frame * 1_000_000_000L / fps, rendered * 1000 / JniVideoExport.SAMPLE_RATE, target)
+                                composeNanos += System.nanoTime() - composeStart
                                 composer.stride
                             }
                             if (frame % PROGRESS_PERIOD == 0L || !hasMore) {
                                 val elapsed = (System.nanoTime() - started) / 1e9f
-                                onProgress(Progress(frame + 1, frames, encoder.size, (frame + 1) / maxOf(elapsed, 0.001f)))
+                                val done = (frame + 1).toFloat()
+                                onProgress(
+                                    Progress(
+                                        frame + 1,
+                                        frames,
+                                        encoder.size,
+                                        done / maxOf(elapsed, 0.001f),
+                                        emulateNanos / 1e6f / done,
+                                        composeNanos / 1e6f / done,
+                                        encoder.encodeNanos / 1e6f / done,
+                                        encoder.waitNanos / 1e6f / done,
+                                    ),
+                                )
                             }
                             if (!hasMore) {
                                 break
