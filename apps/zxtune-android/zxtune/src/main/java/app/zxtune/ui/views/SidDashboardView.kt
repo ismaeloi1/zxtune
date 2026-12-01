@@ -717,7 +717,7 @@ class SidDashboardView @JvmOverloads constructor(
         }
         gridWidth = w
         gridSpace = space
-        voiceGrid.update(w, space, CELL_SCALES)
+        voiceGrid.update(w, space, CELL_SCALES, singleLine = true)
         // the same text size for all rows
         globalGrid.update(w, space, floatArrayOf(voiceGrid.scale))
     }
@@ -754,15 +754,21 @@ class SidDashboardView @JvmOverloads constructor(
         var gap = 0f
             private set
 
-        fun update(w: Float, space: Float, scales: FloatArray) {
-            // the biggest text which allows to show the most cells
+        /**
+         * @param singleLine prefer smaller text on one line to wrapped cells (e.g. voices rows of SID dashboard, whose
+         * height is taken from gauges when oscilloscope is enlarged)
+         */
+        fun update(w: Float, space: Float, scales: FloatArray, singleLine: Boolean = false) {
+            // the biggest text which allows to show the most cells (on the fewest lines if requested)
             var best = scales[0]
             var bestShown = -1
+            var bestLines = Int.MAX_VALUE
             for (candidate in scales) {
                 val shown = fit(w, space, candidate)
-                if (shown > bestShown) {
+                if (shown > bestShown || (singleLine && shown == bestShown && lines < bestLines)) {
                     best = candidate
                     bestShown = shown
+                    bestLines = lines
                 }
             }
             fit(w, space, best)
