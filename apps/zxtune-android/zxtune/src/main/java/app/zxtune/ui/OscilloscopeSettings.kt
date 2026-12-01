@@ -76,6 +76,30 @@ internal object OscilloscopeSettings {
     }
 
     /**
+     * Current visualization settings for video export: the video looks as the screen
+     */
+    suspend fun snapshot(ctx: Context): Snapshot {
+        val prefs = withContext(Dispatchers.IO) { Preferences.getDataStore(ctx).also { it.getInt(WINDOW_KEY, 0) } }
+        return Snapshot(
+            windowMs = prefs.getInt(WINDOW_KEY, OscilloscopeView.DEFAULT_WINDOW_MS),
+            gainPercent = prefs.getString(GAIN_KEY, null)?.toIntOrNull() ?: OscilloscopeView.AUTO_GAIN,
+            waveWindowMs = prefs.getInt(GAUGE_WINDOW_KEY, SidDashboardView.DEFAULT_WAVE_WINDOW_MS),
+            showFilter = prefs.getBoolean(FILTER_KEY, false),
+            filterSettings = readFilterSettings(prefs),
+            topScale = (runCatching { prefs.getInt(HEIGHT_KEY, 100) }.getOrDefault(100).coerceIn(50, 200)) / 100f,
+        )
+    }
+
+    data class Snapshot(
+        val windowMs: Int,
+        val gainPercent: Int,
+        val waveWindowMs: Int,
+        val showFilter: Boolean,
+        val filterSettings: FilterSettings,
+        val topScale: Float,
+    )
+
+    /**
      * Filter response instead of waveforms, the same for all the oscilloscope views
      */
     suspend fun setShowFilter(ctx: Context, show: Boolean) {

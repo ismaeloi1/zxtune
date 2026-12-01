@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_export_title">Export video</string>
+    <string name="video_export_start">Export</string>
+    <string name="video_export_started">Video export started, see the notification</string>
+    <string name="video_export_running">Exporting video…</string>
+    <string name="video_export_progress">%1$d%% · %2$.1f fps · %3$.1f MB</string>
+    <string name="video_export_done">Video exported</string>
+    <string name="video_export_failed">Video export failed: %1$s</string>
+    <string name="video_export_unsupported">Video export requires a 64-bit device</string>
+    <string name="video_export_container">Container</string>
+    <string name="video_export_preset">AV1 encoder (SVT-AV1)</string>
+    <string name="video_export_fps">Frame rate</string>
+    <string name="video_export_fps_value">%1$d fps</string>
+    <string name="video_export_footer">Now playing information</string>
+    <string name="video_export_audio">Opus audio</string>
+    <string name="video_export_audio_value">%1$d kbps</string>
+    <string name="video_export_size">Picture: %1$d × %2$d, as on screen</string>
+    <!-- see EncoderPreset -->
+    <string-array name="video_export_presets">
+        <item>Quality: best quality for the size</item>
+        <item>Performance: balanced</item>
+        <item>Speed: fastest</item>
+        <item>Smallest file</item>
+        <item>Custom SVT-AV1 parameters</item>
+    </string-array>
+    <!-- see FooterMode -->
+    <string-array name="video_export_footers">
+        <item>Hidden</item>
+        <item>Visible</item>
+        <item>Visible, expanded</item>
+    </string-array>
+</resources>

@@ -19,6 +19,12 @@
             app:iconTint="?colorControlNormal"
             app:showAsAction="never" />
     <item
+            android:id="@+id/action_export_video"
+            android:icon="@drawable/ic_stat_notify_video"
+            android:title="@string/video_export_title"
+            app:iconTint="?colorControlNormal"
+            app:showAsAction="never" />
+    <item
             android:id="@+id/action_sound_controls"
             android:icon="@drawable/ic_menu_sound_controls"
             android:title="@string/sound_controls"

@@ -16,6 +16,8 @@
             tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Car connection state provided by Android Auto, see device/car/CarConnection.kt -->
@@ -129,6 +131,10 @@
                 android:name=".RingtoneService"
                 android:exported="false"
                 android:process=":service" />
+        <service
+                android:name=".export.VideoExportService"
+                android:exported="false"
+                android:foregroundServiceType="dataSync|mediaProcessing" />
 
         <provider
                 android:name=".playlist.Provider"

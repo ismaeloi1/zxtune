@@ -1,0 +1,212 @@
+/**
+ * @file
+ * @brief Offscreen picture of visualization for video export
+ * @author vitamin.caig@gmail.com
+ */
+package app.zxtune.export
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.View
+import androidx.core.content.ContextCompat
+import app.zxtune.R
+import app.zxtune.playback.Visualizer
+import app.zxtune.ui.OscilloscopeSettings
+import app.zxtune.ui.views.ExportScope
+import app.zxtune.ui.views.ScopePanelLayout
+import app.zxtune.ui.views.SidDashboardView
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Text of now playing information block drawn below visualization
+ */
+class FooterInfo(
+    val title: String,
+    val author: String,
+    /** Chips, format and technical lines, shown in [FooterMode.EXPANDED] */
+    val details: List<String>,
+    /** Total length for progress bar, ms */
+    val durationMs: Long,
+)
+
+/**
+ * Composes pictures of the same layout as now playing screen: oscilloscope at the top (16:9 scaled by user's
+ * setting), chip's dashboard below and optional information block at the bottom.
+ * @param width,height size of visualization panel at the moment of export start (respects user's layout)
+ */
+internal class FrameComposer(
+    private val context: Context,
+    panelWidth: Int,
+    panelHeight: Int,
+    private val footer: FooterMode,
+    private val info: FooterInfo,
+    private val visual: OscilloscopeSettings.Snapshot,
+    showDashboard: Boolean,
+) {
+    private val density = context.resources.displayMetrics.density
+    private val footerHeight = footerHeight()
+
+    /** Even sizes as required by 4:2:0 subsampling, multiple of 8 for encoder efficiency */
+    val width = panelWidth and 7.inv()
+    val height = (panelHeight + footerHeight) and 7.inv()
+    private val panelHeight = height - footerHeight
+
+    private val scope = ExportScope(context, visual.filterSettings)
+    private val dashboard = SidDashboardView(context).also {
+        it.showInfo = false
+        it.waveWindowMs = visual.waveWindowMs
+        it.visibility = if (showDashboard) View.VISIBLE else View.GONE
+    }
+    private val scopeHolder = View(context)
+    private val panel = ScopePanelLayout(context).also {
+        it.topScale = visual.topScale
+        it.addView(scopeHolder)
+        it.addView(dashboard)
+        it.measure(exactly(width), exactly(this.panelHeight))
+        it.layout(0, 0, width, this.panelHeight)
+    }
+
+    private val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val canvas = Canvas(picture)
+    private val scopePicture = Bitmap.createBitmap(maxOf(scopeHolder.width, 1), maxOf(scopeHolder.height, 1), Bitmap.Config.ARGB_8888)
+
+    /** RGBA bytes of the last composed picture */
+    val pixels: ByteBuffer = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+    val stride = width * 4
+
+    private val background = ContextCompat.getColor(context, R.color.lhuna_surface_1)
+    private val titlePaint = textPaint(20f, ContextCompat.getColor(context, R.color.lhuna_text_1), Typeface.DEFAULT_BOLD)
+    private val authorPaint = textPaint(14f, ContextCompat.getColor(context, R.color.lhuna_text_2))
+    private val detailsPaint = textPaint(12f, ContextCompat.getColor(context, R.color.lhuna_text_3), Typeface.MONOSPACE)
+    private val timePaint = textPaint(12f, ContextCompat.getColor(context, R.color.lhuna_text_2), Typeface.MONOSPACE)
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.lhuna_outline) }
+    private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.lhuna_accent) }
+
+    fun configure(source: Visualizer) {
+        scope.configure(
+            source,
+            scopeHolder.width,
+            scopeHolder.height,
+            visual.windowMs,
+            visual.gainPercent,
+            visual.showFilter,
+            dashboard.exchange,
+        )
+    }
+
+    /**
+     * Picture of the moment rendered so far
+     * @param nanos time of frame, for animations
+     */
+    fun compose(nanos: Long, positionMs: Long) {
+        canvas.drawColor(Color.BLACK)
+        scope.render(Canvas(scopePicture), nanos)
+        canvas.drawBitmap(scopePicture, scopeHolder.left.toFloat(), scopeHolder.top.toFloat(), null)
+        if (dashboard.visibility == View.VISIBLE) {
+            dashboard.testFrameNanos = nanos
+            canvas.save()
+            canvas.translate(dashboard.left.toFloat(), dashboard.top.toFloat())
+            canvas.clipRect(0, 0, dashboard.width, dashboard.height)
+            dashboard.draw(canvas)
+            canvas.restore()
+        }
+        if (footerHeight > 0) {
+            drawFooter(positionMs)
+        }
+        pixels.rewind()
+        picture.copyPixelsToBuffer(pixels)
+        pixels.rewind()
+    }
+
+    private fun drawFooter(positionMs: Long) {
+        val top = panelHeight.toFloat()
+        canvas.drawRect(0f, top, width.toFloat(), height.toFloat(), Paint().apply { color = background })
+        val left = PADDING_DP * density
+        var y = top + PADDING_DP * density
+        fun line(text: String, paint: Paint) {
+            y -= paint.ascent()
+            canvas.drawText(ellipsize(text, paint, width - 2 * left), left, y, paint)
+            y += paint.descent() + LINE_GAP_DP * density
+        }
+        if (footer == FooterMode.EXPANDED) {
+            info.details.take(MAX_DETAILS).forEach { line(it, detailsPaint) }
+        }
+        line(info.title, titlePaint)
+        if (info.author.isNotEmpty()) {
+            line(info.author, authorPaint)
+        }
+        // progress bar with elapsed and total time, as seek bar
+        val barY = height - (BAR_BOTTOM_DP * density)
+        val radius = BAR_HEIGHT_DP * density / 2
+        val right = width - left
+        canvas.drawRoundRect(RectF(left, barY - radius, right, barY + radius), radius, radius, barPaint)
+        val progress = if (info.durationMs > 0) (positionMs.toFloat() / info.durationMs).coerceIn(0f, 1f) else 0f
+        canvas.drawRoundRect(RectF(left, barY - radius, left + (right - left) * progress, barY + radius), radius, radius, progressPaint)
+        val timeY = barY - radius - 4 * density - timePaint.descent()
+        canvas.drawText(formatTime(positionMs), left, timeY, timePaint)
+        val total = formatTime(info.durationMs)
+        canvas.drawText(total, right - timePaint.measureText(total), timeY, timePaint)
+    }
+
+    private fun footerHeight(): Int {
+        if (footer == FooterMode.HIDDEN) {
+            return 0
+        }
+        val title = textPaint(20f, 0)
+        val author = textPaint(14f, 0)
+        val details = textPaint(12f, 0)
+        fun lineHeight(p: Paint) = p.descent() - p.ascent() + LINE_GAP_DP * density
+        var h = 2 * PADDING_DP * density + lineHeight(title) + BAR_AREA_DP * density
+        if (info.author.isNotEmpty()) {
+            h += lineHeight(author)
+        }
+        if (footer == FooterMode.EXPANDED) {
+            h += lineHeight(details) * info.details.take(MAX_DETAILS).size
+        }
+        return h.toInt()
+    }
+
+    private fun textPaint(sp: Float, color: Int, typeface: Typeface = Typeface.DEFAULT) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, context.resources.displayMetrics)
+        this.color = color
+        this.typeface = typeface
+    }
+
+    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) {
+            return text
+        }
+        val count = paint.breakText(text, true, maxWidth - paint.measureText(ELLIPSIS), null)
+        return text.take(count) + ELLIPSIS
+    }
+
+    fun release() {
+        scope.release()
+        picture.recycle()
+        scopePicture.recycle()
+    }
+
+    private fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+
+    private companion object {
+        const val PADDING_DP = 12f
+        const val LINE_GAP_DP = 2f
+        const val BAR_AREA_DP = 40f
+        const val BAR_BOTTOM_DP = 14f
+        const val BAR_HEIGHT_DP = 4f
+        const val MAX_DETAILS = 4
+        const val ELLIPSIS = "…"
+
+        fun formatTime(ms: Long): String {
+            val sec = ms / 1000
+            return "%d:%02d".format(sec / 60, sec % 60)
+        }
+    }
+}

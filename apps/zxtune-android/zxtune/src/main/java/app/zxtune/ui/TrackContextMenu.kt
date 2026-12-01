@@ -16,6 +16,7 @@ import app.zxtune.SharingActivity
 import app.zxtune.TimeStamp
 import app.zxtune.core.Identifier
 import app.zxtune.core.ModuleAttributes
+import app.zxtune.export.VideoExportFragment
 import app.zxtune.playlist.Item
 import app.zxtune.playlist.ProviderClient
 import app.zxtune.ui.playlist.PlaylistsUi
@@ -138,6 +139,9 @@ internal class TrackContextMenu(
         })
         item(R.id.action_make_ringtone).bindOnClick(metadata?.description?.mediaUri?.let {
             { RingtoneFragment.show(ctx, it) }
+        })
+        item(R.id.action_export_video).bindOnClick(metadata?.description?.mediaUri?.let { uri ->
+            { VideoExportFragment.show(ctx, uri, metadata.description?.title?.toString().orEmpty()) }
         })
         item(R.id.action_properties).bindOnClick(metadata?.let {
             { InformationFragment.show(ctx, it) }

@@ -128,6 +128,9 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
     private var vsyncWindowMin = Long.MAX_VALUE
     private var vsyncWindowSize = 0
     private var isRunning = false
+
+    // frames are requested by video export, not by vsync
+    private var manualNanos = -1L
     private val hint = WorkHint(context)
 
     /**
@@ -201,6 +204,15 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
     }
 
     fun post(action: () -> Unit) = handler.post(action)
+
+    /**
+     * Synchronous frame update on caller's thread for offline rendering (video export)
+     * @param nanos time of the frame, animations of persistence are timed by it
+     */
+    fun step(nanos: Long) {
+        manualNanos = nanos
+        update()
+    }
 
     /**
      * Single frame update, e.g. picture for paused playback
@@ -293,8 +305,8 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
         frame.gauges = gaugesBuffer
         frame.gaugesCount = 0
         frame.status = status
-        frame.isLive = isRunning
-        frame.nanos = dataStart
+        frame.isLive = isRunning || manualNanos >= 0
+        frame.nanos = if (manualNanos >= 0) manualNanos else dataStart
         if (channels == 0) {
             return
         }

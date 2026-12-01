@@ -10,7 +10,8 @@ include celt_sources.mk
 include opus_sources.mk
 include silk_sources.mk
 
-source_files := $(CELT_SOURCES) $(OPUS_SOURCES) $(SILK_SOURCES) $(SILK_SOURCES_FLOAT)
+# encoder (video export) requires analysis of float build
+source_files := $(CELT_SOURCES) $(OPUS_SOURCES) $(OPUS_SOURCES_FLOAT) $(SILK_SOURCES) $(SILK_SOURCES_FLOAT)
 
 includes.files = config.h
 

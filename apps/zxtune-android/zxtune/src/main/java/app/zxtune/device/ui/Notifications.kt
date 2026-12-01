@@ -18,7 +18,7 @@ import app.zxtune.R
 
 object Notifications {
     private const val SERVICES_CHANNEL_ID = "services"
-    private const val EVENTS_CHANNEL_ID = "events"
+    internal const val EVENTS_CHANNEL_ID = "events"
 
     @JvmStatic
     fun createForService(ctx: Context, @DrawableRes icon: Int) = Controller(ctx, icon)

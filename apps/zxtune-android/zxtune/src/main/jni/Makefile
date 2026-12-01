@@ -15,6 +15,13 @@ libraries.common = analysis \
 
 libraries.3rdparty = asap atrac9 ffmpeg FLAC gme he ht hvl lazyusf2 lhasa lzma mpg123 mt32emu ogg openmpt opus mgba sidplayfp snesspc sseqplayer unrar v2m vgm vgmstream vio2sf vorbis xmp z80ex zlib
 
+# SVT-AV1 supports 64-bit architectures only
+ifneq ($(filter arm64-v8a x86_64,$(arch)),)
+libraries.common += media
+libraries.3rdparty += svtav1
+defines += ZXTUNE_VIDEO_EXPORT
+endif
+
 ld_flags += -Wl,--version-script=libzxtune.version
 
 include $(dirs.root)/makefile.mak
