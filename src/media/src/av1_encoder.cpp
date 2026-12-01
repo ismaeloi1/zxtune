@@ -258,7 +258,7 @@ namespace Media
     {
       if (svt_av1_enc_parse_parameter(&Config, name.c_str(), value.c_str()) != EB_ErrorNone)
       {
-        throw Error(THIS_LINE, "Invalid AV1 encoder parameter");
+        throw Error(THIS_LINE, "Invalid AV1 encoder parameter: " + name + "=" + value);
       }
     }
 
