@@ -115,13 +115,22 @@ internal class FrameComposer(
      * Picture of the moment rendered so far
      * @param nanos time of frame, for animations
      */
+    /** Total time of oscilloscope and dashboard drawing, ns */
+    var scopeNanos = 0L
+        private set
+    var dashboardNanos = 0L
+        private set
+
     fun compose(nanos: Long, positionMs: Long, target: ByteBuffer = pixels) {
         canvas.drawColor(Color.BLACK)
+        val scopeStart = System.nanoTime()
         // data are requested anyway: dashboard gauges come with waveforms
         scope.render(Canvas(scopePicture), nanos)
         if (showScope) {
             canvas.drawBitmap(scopePicture, scopeHolder.left.toFloat(), scopeHolder.top.toFloat(), null)
         }
+        val dashboardStart = System.nanoTime()
+        scopeNanos += dashboardStart - scopeStart
         if (dashboard.visibility == View.VISIBLE) {
             dashboard.testFrameNanos = nanos
             canvas.save()
@@ -130,6 +139,7 @@ internal class FrameComposer(
             dashboard.draw(canvas)
             canvas.restore()
         }
+        dashboardNanos += System.nanoTime() - dashboardStart
         if (footerHeight > 0) {
             drawFooter(positionMs)
         }

@@ -150,6 +150,22 @@ class FrameComposerTest {
         assertEquals(0, litPixels(composer, 0, 1080 * 9 / 16))
     }
 
+    // not an assertion: costs of parts on host, to compare with device's numbers
+    @Test
+    fun `costs of picture parts`() {
+        val composer = FrameComposer(ctx, 1080, 1350, VideoPart.DEFAULT, info, visual, true).also { composers += it }
+        composer.configure(FakeVisualizer())
+        repeat(10) { composer.compose(it * 16_666_667L, 0) }
+        val start = System.nanoTime()
+        val scope0 = composer.scopeNanos
+        val dash0 = composer.dashboardNanos
+        val count = 60
+        repeat(count) { composer.compose((it + 10) * 16_666_667L, 0) }
+        val total = (System.nanoTime() - start) / 1e6 / count
+        println("compose %.2f ms: scope %.2f ms, dashboard %.2f ms".format(
+            total, (composer.scopeNanos - scope0) / 1e6 / count, (composer.dashboardNanos - dash0) / 1e6 / count))
+    }
+
     private companion object {
         val VISUAL = setOf(VideoPart.OSCILLOSCOPE, VideoPart.DASHBOARD)
     }
