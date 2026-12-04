@@ -16,7 +16,8 @@ class EmulationContextTest {
         assertEquals(setOf("aym", "z80"), chips("AY"))
         assertEquals(setOf("fm"), chips("TFE"))
         assertEquals(setOf("dac"), chips("CHI"))
-        assertEquals(setOf("dac"), chips("XM"))
+        assertEquals(setOf("dac", "amiga"), chips("XM"))
+        assertEquals(setOf("dac", "amiga"), chips("MOD"))
         assertEquals(setOf("saa"), chips("COP"))
         assertEquals(setOf("mt32"), chips("MIDI"))
         assertEquals(setOf("aym", "fm", "dac", "saa"), chips("MTC"))
@@ -34,6 +35,7 @@ class EmulationContextTest {
         assertEquals(setOf("aym"), chips("", listOf("YM2149F/1", "YM2149F/2"), "2xYM2149F ABC"))
         assertEquals(setOf("fm"), chips("", listOf("YM2203", "YM2203"), "TurboFM, 2xYM2203"))
         assertEquals(setOf("mt32"), chips("", listOf("Partials 1-8"), "MT-32 ROMs, Munt 2.8.3"))
+        assertEquals(setOf("amiga"), chips("", listOf("Paula"), "Paula A500, libopenmpt"))
         // libvgm names of the same chips: no zxtune's AY options, but Yamaha FM family ones
         assertEquals(setOf("fm.opn"), chips("VGM", listOf("AY8910", "YM2203"), "AY8910, YM2203"))
     }
@@ -54,9 +56,9 @@ class EmulationContextTest {
 
     @Test
     fun `ambiguous types are resolved by playback state`() {
-        assertEquals(setOf("aym", "dac"), chips("PSM"))
+        assertEquals(setOf("aym", "dac", "amiga"), chips("PSM"))
         assertEquals(setOf("aym"), chips("PSM", listOf("AY-3-8910"), "AY-3-8910 ABC"))
-        assertEquals(setOf("dac"), chips("STP", emptyList(), "libopenmpt"))
+        assertEquals(setOf("dac", "amiga"), chips("STP", emptyList(), "libopenmpt"))
         assertEquals(setOf("aym", "z80"), chips("AY", listOf("AY-3-8910"), "AY-3-8910 ABC"))
     }
 

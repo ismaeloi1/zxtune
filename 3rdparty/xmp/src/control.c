@@ -43,6 +43,7 @@ void xmp_free_context(xmp_context opaque)
 	if (ctx->state > XMP_STATE_UNLOADED)
 		xmp_release_module(opaque);
 
+	free(ctx->s.tap_buf);
 	free(opaque);
 }
 

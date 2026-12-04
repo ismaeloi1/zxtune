@@ -342,6 +342,8 @@ class SidDashboardView @JvmOverloads constructor(
     internal var pcmTabsHeight = 0f
     private var pcmShown = false
     private val pce by lazy { PceDashboard(density, titlePaint.textSize) }
+    private val amiga by lazy { AmigaDashboard(density, titlePaint.textSize).also { it.view = AmigaDashboard.loadView(context) } }
+    private var amigaShown = false
     private var pcmTabsLayout: VoicesLayout? = null
     private var pcmFirstVoices = IntArray(0)
     private var pcmTabEdges = FloatArray(0)
@@ -992,6 +994,19 @@ class SidDashboardView @JvmOverloads constructor(
             // values change at each frame, nothing is static
             if (pass.isDynamic) {
                 pce.draw(canvas, data, voices, width.toFloat(), areaHeight)
+            }
+            return
+        }
+        // tracker channels (Amiga Paula voices): registers or pattern
+        val tracker = AmigaDashboard.isTracker(data, voices)
+        if (tracker && !amigaShown) {
+            // view may be chosen in settings meanwhile
+            amiga.view = AmigaDashboard.loadView(context)
+        }
+        amigaShown = tracker
+        if (amigaShown) {
+            if (pass.isDynamic) {
+                amiga.draw(canvas, data, voices, width.toFloat(), areaHeight, current.groups.any { it.name == "Paula" })
             }
             return
         }
@@ -2218,6 +2233,16 @@ class SidDashboardView @JvmOverloads constructor(
     }
 
     // @return true if tap is handled by PCM chips dashboard
+    // Paula registers and pattern views are switched by tap, the choice is kept for the next tunes
+    private fun amigaTap(): Boolean {
+        if (!amigaShown) {
+            return false
+        }
+        amiga.view = if (amiga.view == AmigaDashboard.View.PAULA) AmigaDashboard.View.TRACKER else AmigaDashboard.View.PAULA
+        AmigaDashboard.saveView(context, amiga.view)
+        return true
+    }
+
     private fun pcmTap(x: Float, y: Float, data: ByteArray, voices: Int): Boolean {
         if (!pcmShown) {
             return false
@@ -2285,7 +2310,7 @@ class SidDashboardView @JvmOverloads constructor(
                 if (abs(event.x - downX) <= slop && abs(event.y - downY) <= slop) {
                     val data = exchange.acquire()
                     val voices = if (data.kind == FrameResult.GAUGES_VOICES) data.count else 0
-                    if (spcTap(event.x, event.y) || pcmTap(event.x, event.y, data.bytes, voices) ||
+                    if (spcTap(event.x, event.y) || amigaTap() || pcmTap(event.x, event.y, data.bytes, voices) ||
                         fmFocus.tap(event.x, event.y, data.bytes, voices)
                     ) {
                         invalidate()

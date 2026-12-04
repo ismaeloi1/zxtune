@@ -1,6 +1,10 @@
 #pragma once
 
 #include "module/players/factory.h"
+#include "module/renderer.h"
+
+#include "binary/data.h"
+#include "parameters/accessor.h"
 
 #include "formats/chiptune/decoder.h"
 
@@ -16,6 +20,10 @@ namespace Module::Xmp
   ExternalParsingFactory::Ptr CreateNOFactory();
   ExternalParsingFactory::Ptr CreateSTIMFactory();
   ExternalParsingFactory::Ptr CreateSTXFactory();
+
+  //! Alternative replayer of ProTracker modules (usually played by libopenmpt)
+  //! @return nullptr if data is not supported
+  Renderer::Ptr CreateModRenderer(const Binary::Data& data, uint_t samplerate, Parameters::Accessor::Ptr params);
 }  // namespace Module::Xmp
 
 namespace Formats::Chiptune

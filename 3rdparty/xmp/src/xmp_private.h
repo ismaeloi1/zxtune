@@ -68,6 +68,14 @@ extern const struct format_loader mfp_loader;
 int xmp_load_typed_module_from_memory(xmp_context opaque, void *mem, long size, const struct format_loader* loader);
 const char* xmp_get_loader_name(const struct format_loader* loader);
 
+/* zxtune extension: separate output of channels for visualization, called during xmp_play_frame.
+   begin is called per mixed tick of count frames, then mixed for each sounding voice with its channel and
+   interleaved stereo contribution, shift is right shift converting samples to 16 bit (null callbacks to stop) */
+void xmp_set_voices_tap(xmp_context opaque, void (*begin)(void *, int), void (*mixed)(void *, int, const int *, int), void *data);
+int xmp_get_voices_tap_shift(xmp_context opaque);
+/* playback rate of sample in Hz by channel's period (xmp_channel_info) */
+double xmp_get_period_hz(xmp_context opaque, unsigned int period);
+
 #ifdef __cplusplus
 }
 #endif

@@ -305,10 +305,27 @@ void CSoundFile::CreateStereoMix(int count)
 	// Channels that are actually mixed and not skipped (because they are paused or muted)
 	CHANNELINDEX numChannelsMixed = 0;
 
+	if(m_channelsTap)
+		m_channelsTap->Begin(count);
 	for(uint32 nChn = 0; nChn < m_nMixChannels; nChn++)
 	{
+		// zxtune extension: contribution of channel is the difference of mix buffer before and after it
+		if(m_channelsTap)
+		{
+			m_channelsTapBuffer.assign(MixSoundBuffer, MixSoundBuffer + count * 2);
+		}
 		if(MixChannel(count, m_PlayState.Chn[m_PlayState.ChnMix[nChn]], m_PlayState.ChnMix[nChn], numChannelsMixed < m_MixerSettings.m_nMaxMixChannels))
 			numChannelsMixed++;
+		if(m_channelsTap)
+		{
+			for(int idx = 0; idx < count * 2; idx++)
+				m_channelsTapBuffer[idx] = MixSoundBuffer[idx] - m_channelsTapBuffer[idx];
+			const ModChannel &chn = m_PlayState.Chn[m_PlayState.ChnMix[nChn]];
+			// background (NNA) channels belong to their pattern channel
+			const CHANNELINDEX owner = m_PlayState.ChnMix[nChn] < GetNumChannels() ? m_PlayState.ChnMix[nChn] : static_cast<CHANNELINDEX>(chn.nMasterChn ? chn.nMasterChn - 1 : CHANNELINDEX_INVALID);
+			if(owner != CHANNELINDEX_INVALID)
+				m_channelsTap->Mixed(owner, m_channelsTapBuffer.data(), count);
+		}
 	}
 	m_nMixStat = std::max(m_nMixStat, numChannelsMixed);
 }

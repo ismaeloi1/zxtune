@@ -454,6 +454,7 @@ class ScopeSettingsDialog : AppCompatDialogFragment() {
             EmulationContext.SAA -> R.string.scope_settings_chip_saa
             EmulationContext.MT32 -> R.string.scope_settings_chip_mt32
             EmulationContext.SID -> R.string.scope_settings_chip_sid
+            EmulationContext.AMIGA -> R.string.scope_settings_chip_amiga
             EmulationContext.FM_OPN2 -> R.string.scope_settings_chip_opn2
             EmulationContext.FM_OPM -> R.string.scope_settings_chip_opm
             EmulationContext.FM_OPN -> R.string.scope_settings_chip_opn

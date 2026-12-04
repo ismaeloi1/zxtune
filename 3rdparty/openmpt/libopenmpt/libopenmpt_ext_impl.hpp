@@ -22,6 +22,7 @@ class module_ext_impl
 	, public ext::interactive
 	, public ext::interactive2
 	, public ext::interactive3
+	, public ext::zxtune_voices
 
 
 
@@ -43,7 +44,8 @@ public:
 
 private:
 
-
+	class voices_tap_adapter;
+	std::unique_ptr<voices_tap_adapter> m_voicesTap;
 
 	/* add stuff here */
 
@@ -114,6 +116,16 @@ public:
 	double get_note_finetune( std::int32_t channel ) override;
 
 	void set_current_tempo2(double tempo) override;
+
+	// zxtune_voices
+
+	void set_voices_tap( tap * receiver ) override;
+
+	void get_channels_state( std::vector<channel_state> & states ) override;
+
+	bool is_paula_emulated() const override;
+
+	std::int32_t get_current_speed_ticks() const override;
 
 	/* add stuff here */
 

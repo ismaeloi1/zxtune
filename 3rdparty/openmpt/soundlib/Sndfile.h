@@ -393,6 +393,19 @@ class CSoundFile
 	friend class MIDIMacroParser;
 
 public:
+	// zxtune extension: separate output of pattern channels for visualization
+	class ChannelsTap
+	{
+	public:
+		virtual ~ChannelsTap() = default;
+		// new block of count frames is mixed, channels not reported in it are silent
+		virtual void Begin(uint32 count) = 0;
+		// stereo mix of channel (including background NNA ones) for count frames, interleaved, MIXING_FRACTIONAL_BITS
+		virtual void Mixed(CHANNELINDEX channel, const mixsample_t *stereo, uint32 count) = 0;
+	};
+	ChannelsTap *m_channelsTap = nullptr;
+	std::vector<mixsample_t> m_channelsTapBuffer;
+
 #ifdef MODPLUG_TRACKER
 	void ChangeModTypeTo(const MODTYPE newType, bool adjust = true);
 #endif // MODPLUG_TRACKER

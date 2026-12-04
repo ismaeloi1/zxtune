@@ -64,7 +64,7 @@ class ScopeSettingsDialogTest {
     fun `emulation categories are taken from preferences`() {
         val ids = ScopeSettingsDialog.emulationCategories(ctx).map { it.id }
         assertEquals(
-            listOf("general", "aym", "z80", "fm", "fm.opn2", "fm.opm", "fm.opn", "fm.opl", "fm.opll", "dac", "saa", "mt32", "spc", "sid"),
+            listOf("general", "aym", "z80", "fm", "fm.opn2", "fm.opm", "fm.opn", "fm.opl", "fm.opll", "dac", "saa", "mt32", "amiga", "spc", "sid"),
             ids
         )
     }

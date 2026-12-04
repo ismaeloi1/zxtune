@@ -221,6 +221,9 @@ class VoiceGauges(private val data: ByteArray, private val offset: Int) : Gauges
     /** Little endian 16 bit chip specific field */
     fun field16(idx: Int) = field(idx) or (field(idx + 1) shl 8)
 
+    /** 32 bit little endian chip specific field (non-negative values) */
+    fun field32(idx: Int) = (field16(idx) or (field16(idx + 2) shl 16)) and Int.MAX_VALUE
+
     /** Progress (0..1) of the last level and frequency column, see [ChipGauges.phase] */
     val phase
         get() = (data[offset + SIZE - 1].toInt() and 0xff) / 256f
@@ -257,6 +260,68 @@ class VoiceGauges(private val data: ByteArray, private val offset: Int) : Gauges
         const val NES_DMC = 14
         const val PCM_SLOT = 15
         const val PCE_WAVE = 16
+        const val TRACKER_CHANNEL = 17
+    }
+
+    /**
+     * Fields of [Kind.TRACKER_CHANNEL] (channel of tracker module, Paula voice of Amiga formats), mirrors
+     * Module::VoiceState::TRK_*. Multibyte values are little endian.
+     */
+    object Trk {
+        /** F_* flags */
+        const val FLAGS = 0
+
+        /** channel volume 0..64 (AUDxVOL) */
+        const val VOLUME = 1
+
+        /** 16 bit Paula period (3546895Hz / rate), 0 if not playing */
+        const val PERIOD = 2
+
+        /** signed -128..127 */
+        const val PAN = 4
+        const val SAMPLE = 5
+
+        /** 1..120, 1 is C-0 (OpenMPT numbering: Amiga period 428 is C-5) */
+        const val NOTE = 6
+        const val FINETUNE = 7
+
+        /** 32 bit, in sample frames */
+        const val LENGTH = 8
+        const val LOOP_START = 12
+        const val LOOP_END = 16
+        const val POSITION = 20
+
+        /** final volume 0..255 */
+        const val LEVEL = 24
+        const val SPEED = 25
+        const val ROW = 26
+        const val INSTRUMENT = 27
+
+        /** engine (E_*) << 4 | Paula model (M_*) */
+        const val ENGINE = 28
+
+        /** current and next rows by 4 bytes: note (0 none, 254 cut, 255 off), instrument, effect letter, parameter */
+        const val ROWS = 29
+        const val ROWS_COUNT = 5
+        const val PEAKS = 49
+        const val PEAKS_COUNT = 15
+
+        const val F_PLAYING = 0x01
+        const val F_LOOPED = 0x02
+        const val F_16BIT = 0x04
+        const val F_LED = 0x08
+        const val F_SURROUND = 0x10
+        const val F_PAULA = 0x20
+        const val F_MUTED = 0x40
+
+        const val E_OPENMPT = 0
+        const val E_OPENMPT_INTERPOLATED = 1
+        const val E_XMP = 2
+
+        const val M_NONE = 0
+        const val M_A500 = 1
+        const val M_A1200 = 2
+        const val M_UNFILTERED = 3
     }
 
     /**
@@ -363,7 +428,7 @@ class VoiceGauges(private val data: ByteArray, private val offset: Int) : Gauges
         const val GAUGES = 3
         const val COLUMNS = 256
         const val FIELDS = 64
-        private const val TEXT = 16
+        const val TEXT = 16
         const val SIZE = GAUGES * COLUMNS * 2 + 96
 
         const val WAVE = 0

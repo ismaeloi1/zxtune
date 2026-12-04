@@ -329,6 +329,12 @@ struct mixer_data {
 	int dtright;		/* anticlick control, right channel */
 	int dtleft;		/* anticlick control, left channel */
 	int pbase;		/* period base */
+	/* zxtune extension: separate output of channels, see xmp_set_voices_tap */
+	void (*tap_begin)(void *opaque, int count);
+	void (*tap_mixed)(void *opaque, int channel, const int32 *stereo, int count);
+	void *tap_opaque;
+	int32 *tap_buf;
+	int tap_buf_size;
 };
 
 struct context_data {

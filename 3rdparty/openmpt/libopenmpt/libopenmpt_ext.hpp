@@ -13,6 +13,8 @@
 #include "libopenmpt_config.h"
 #include "libopenmpt.hpp"
 
+#include <vector>
+
 /*!
  * \page libopenmpt_ext_cpp_overview libopenmpt_ext C++ API
  *
@@ -413,6 +415,72 @@ class interactive3 {
 
 
 /* add stuff here */
+
+// zxtune extension: separate channels output and their state for visualization
+
+LIBOPENMPT_DECLARE_EXT_CXX_INTERFACE(zxtune_voices)
+
+class zxtune_voices {
+
+	LIBOPENMPT_EXT_CXX_INTERFACE(zxtune_voices)
+
+	//! Receives stereo mix of each pattern channel (background NNA voices included) during rendering
+	class tap {
+	public:
+		virtual ~tap() {}
+		//! New block of count frames is rendered, channels not reported by mixed() are silent in it
+		virtual void begin( std::size_t count ) = 0;
+		//! \param stereo interleaved [count][2] samples with 27 fractional bits (1 << 27 is full scale)
+		virtual void mixed( std::int32_t channel, const std::int32_t * stereo, std::size_t count ) = 0;
+	};
+
+	//! \param receiver null to stop
+	virtual void set_voices_tap( tap * receiver ) = 0;
+
+	struct channel_state {
+		//! sample playback rate in Hz, 0 if not playing
+		double frequency;
+		//! sample position and its loop in sample frames
+		std::int64_t position;
+		std::int64_t length;
+		std::int64_t loop_start;
+		std::int64_t loop_end;
+		//! effective volume 0..1 (sample, channel and envelopes), panning -1..1
+		double volume;
+		double panning;
+		//! channel volume as set by pattern 0..64 (Amiga AUDxVOL for MOD files)
+		std::int32_t channel_volume;
+		//! 1-based sample and instrument numbers, 0 if none
+		std::int32_t sample;
+		std::int32_t instrument;
+		//! last triggered note (1..120, 0 if none), finetune of sample (-8..7 for MOD)
+		std::int32_t note;
+		std::int32_t finetune;
+		//! pattern rows of channel: current and 4 next ones (in the same pattern), each is
+		//! note (1..120, 0 none, 254 cut, 255 off), instrument, effect letter as in format (0 none), parameter
+		std::uint8_t rows[5][4];
+		bool playing;
+		bool looped;
+		bool sixteen_bit;
+		bool surround;
+		//! Amiga LED filter enabled for the channel (E00)
+		bool led_filter;
+		//! up to 32 peaks of absolute amplitude of whole sample 0..255
+		std::uint8_t peaks[32];
+		//! sample name, zero terminated
+		char name[32];
+	};
+
+	//! States of pattern channels
+	virtual void get_channels_state( std::vector<channel_state> & states ) = 0;
+
+	//! Module is played by Paula emulation (Amiga resampler) and its 4 channels are hardware voices
+	virtual bool is_paula_emulated() const = 0;
+
+	//! Current speed (ticks per row) and tempo (BPM)
+	virtual std::int32_t get_current_speed_ticks() const = 0;
+
+}; // class zxtune_voices
 
 
 

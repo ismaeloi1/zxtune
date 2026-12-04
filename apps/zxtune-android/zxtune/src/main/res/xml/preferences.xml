@@ -475,6 +475,47 @@
                 android:title="@string/pref_zxtune_mt32_voices_title"
                 app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
+    <!-- amiga -->
+    <PreferenceCategory android:title="@string/pref_zxtune_amiga_title">
+        <app.zxtune.ui.settings.SegmentedListPreference
+                android:defaultValue="@string/pref_zxtune_amiga_engine_default"
+                android:entries="@array/pref_zxtune_amiga_engine_entries"
+                android:entryValues="@array/pref_zxtune_amiga_engine_values"
+                android:key="zxtune.core.amiga.engine"
+                android:summary="@string/pref_zxtune_amiga_engine_summary"
+                android:title="@string/pref_zxtune_amiga_engine_title" />
+        <app.zxtune.ui.settings.SegmentedListPreference
+                android:defaultValue="@string/pref_zxtune_amiga_model_default"
+                android:entries="@array/pref_zxtune_amiga_model_entries"
+                android:entryValues="@array/pref_zxtune_amiga_model_values"
+                android:key="zxtune.core.amiga.model"
+                android:summary="@string/pref_zxtune_amiga_model_summary"
+                android:title="@string/pref_zxtune_amiga_model_title" />
+        <app.zxtune.ui.settings.ValueSeekBarPreference
+                android:defaultValue="@integer/pref_zxtune_amiga_separation_default"
+                android:key="zxtune.core.amiga.separation"
+                android:max="200"
+                android:summary="@string/pref_zxtune_amiga_separation_summary"
+                android:title="@string/pref_zxtune_amiga_separation_title"
+                app:valueFormat="@string/pref_value_percent"
+                app:min="0"
+                app:seekBarIncrement="5"
+                app:showSeekBarValue="true" />
+        <app.zxtune.ui.settings.SegmentedListPreference
+                android:defaultValue="@string/pref_zxtune_amiga_interpolation_default"
+                android:entries="@array/pref_zxtune_amiga_interpolation_entries"
+                android:entryValues="@array/pref_zxtune_amiga_interpolation_values"
+                android:key="zxtune.core.amiga.interpolation"
+                android:summary="@string/pref_zxtune_amiga_interpolation_summary"
+                android:title="@string/pref_zxtune_amiga_interpolation_title" />
+        <app.zxtune.ui.settings.SegmentedListPreference
+                android:defaultValue="@string/pref_ui_amiga_view_default"
+                android:entries="@array/pref_ui_amiga_view_entries"
+                android:entryValues="@array/pref_ui_amiga_view_values"
+                android:key="ui.amiga.view"
+                android:summary="@string/pref_ui_amiga_view_summary"
+                android:title="@string/pref_ui_amiga_view_title" />
+    </PreferenceCategory>
     <!-- spc -->
     <PreferenceCategory android:title="@string/pref_zxtune_spc_title">
         <app.zxtune.ui.settings.SegmentedListPreference

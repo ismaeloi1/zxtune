@@ -79,6 +79,64 @@ namespace Module
       PCM_SLOT = 15,
       //! HuC6280 (PC Engine) channel, see PCE_* fields
       PCE_WAVE = 16,
+      //! channel of tracker module (Amiga Paula voice for 4 channels formats), see TRK_* fields
+      TRACKER_CHANNEL = 17,
+    };
+
+    //! TRACKER_CHANNEL fields:
+    //! - TRK_FLAGS: TRK_F_* flags
+    //! - TRK_VOLUME: channel volume 0..64 as set by pattern (Amiga AUDxVOL register)
+    //! - TRK_PERIOD: 16 bit Paula period (PAL clock 3546895Hz / playback rate, AUDxPER), 0 if not playing
+    //! - TRK_PAN: signed -128 (left)..127 (right) final panning
+    //! - TRK_SAMPLE, TRK_INSTRUMENT: 1-based numbers (0 is none), Text is sample name
+    //! - TRK_NOTE: last triggered note 1..120 (1 is C-0), TRK_FINETUNE: signed
+    //! - TRK_LENGTH, TRK_LOOP_START, TRK_LOOP_END, TRK_POSITION: 32 bit LE in sample frames
+    //! - TRK_LEVEL: final volume 0..255 (sample, channel, global and envelopes)
+    //! - TRK_SPEED: ticks per row, TRK_ROW: current row (low 8 bits)
+    //! - TRK_ENGINE: replayer (TRK_E_*) << 4 | Amiga model of Paula emulation (TRK_M_*)
+    //! - TRK_ROWS: current and 4 next rows of pattern by 4 bytes: note (0 none, 254 cut, 255 off), instrument,
+    //!   effect as letter in module's format (0 none), parameter
+    //! - TRK_PEAKS: 16 bytes of whole sample overview, absolute peaks 0..255
+    enum TrkField : uint8_t
+    {
+      TRK_FLAGS = 0,
+      TRK_VOLUME = 1,
+      TRK_PERIOD = 2,
+      TRK_PAN = 4,
+      TRK_SAMPLE = 5,
+      TRK_NOTE = 6,
+      TRK_FINETUNE = 7,
+      TRK_LENGTH = 8,
+      TRK_LOOP_START = 12,
+      TRK_LOOP_END = 16,
+      TRK_POSITION = 20,
+      TRK_LEVEL = 24,
+      TRK_SPEED = 25,
+      TRK_ROW = 26,
+      TRK_INSTRUMENT = 27,
+      TRK_ENGINE = 28,
+      TRK_ROWS = 29,
+      TRK_ROWS_COUNT = 5,
+      TRK_PEAKS = 49,
+      TRK_PEAKS_COUNT = 15,
+    };
+
+    enum : uint8_t
+    {
+      TRK_F_PLAYING = 0x01,
+      TRK_F_LOOPED = 0x02,
+      TRK_F_16BIT = 0x04,
+      TRK_F_LED = 0x08,
+      TRK_F_SURROUND = 0x10,
+      TRK_F_PAULA = 0x20,
+      TRK_F_MUTED = 0x40,
+      TRK_E_OPENMPT = 0,
+      TRK_E_OPENMPT_INTERPOLATED = 1,
+      TRK_E_XMP = 2,
+      TRK_M_NONE = 0,
+      TRK_M_A500 = 1,
+      TRK_M_A1200 = 2,
+      TRK_M_UNFILTERED = 3,
     };
 
     //! PCE_WAVE fields, registers as written:

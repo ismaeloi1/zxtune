@@ -12,9 +12,13 @@
 
 #include "formats/chiptune/common/decoder.h"
 #include "module/players/properties_helper.h"
+#include "module/players/tracker_voices.h"
 
 #include "core/core_parameters.h"
+#include "math/numeric.h"
+#include "module/voices_scope.h"
 #include "parameters/tracking_helper.h"
+#include "strings/format.h"
 #include "strings/sanitize.h"
 #include "time/duration.h"
 
@@ -24,6 +28,7 @@
 #include "3rdparty/xmp/include/xmp.h"
 #include "3rdparty/xmp/src/xmp_private.h"
 
+#include <cstring>
 #include <utility>
 
 namespace Module::Xmp
@@ -62,6 +67,12 @@ namespace Module::Xmp
       Require(code >= 0);
     }
 
+  public:
+    xmp_context Get() const
+    {
+      return Data;
+    }
+
   protected:
     xmp_context Data;
   };
@@ -71,7 +82,7 @@ namespace Module::Xmp
   public:
     using Ptr = std::shared_ptr<Context>;
 
-    Context(const Binary::Container& rawData, const struct format_loader* loader)
+    Context(const Binary::Data& rawData, const struct format_loader* loader)
     {
       Call(&::xmp_load_typed_module_from_memory, const_cast<void*>(rawData.Start()), static_cast<long>(rawData.Size()),
            loader);
@@ -106,7 +117,9 @@ namespace Module::Xmp
                        .Channels = static_cast<uint_t>(info.virt_used)}}};
   }
 
-  class Renderer : public Module::Renderer
+  class Renderer
+    : public Module::Renderer
+    , public VoicesScopeSource
   {
   public:
     Renderer(uint_t channels, Context::Ptr ctx, uint_t samplerate, Parameters::Accessor::Ptr params)
@@ -117,10 +130,12 @@ namespace Module::Xmp
     {
       // Required in order to perform initial seeking
       Ctx->Call(&::xmp_start_player, static_cast<int>(samplerate), 0);
+      Ctx->Call(&::xmp_get_frame_info, &State);
     }
 
     ~Renderer() override
     {
+      ::xmp_set_voices_tap(Ctx->Get(), nullptr, nullptr, nullptr);
       Ctx->Call(&::xmp_end_player);
     }
 
@@ -139,6 +154,7 @@ namespace Module::Xmp
       for (;;)
       {
         ApplyParameters();
+        UpdateVoicesTap();
         Ctx->Call(&::xmp_play_frame);
         Ctx->Call(&::xmp_get_frame_info, &State);
         if (const std::size_t bytes = State.buffer_size)
@@ -147,6 +163,10 @@ namespace Module::Xmp
           TotalDuration += Time::Microseconds::FromRatio(samples, SoundFreq);
           Sound::Chunk chunk(samples);
           std::memcpy(chunk.data(), State.buffer, samples * sizeof(Sound::Sample));
+          if (Output)
+          {
+            FeedVoices(samples);
+          }
           return chunk;
         }
       }
@@ -166,21 +186,80 @@ namespace Module::Xmp
       Ctx->Call(&::xmp_seek_time, int(request.Get()));
     }
 
+    bool SetVoicesScope(VoicesScope::Ptr scope) override
+    {
+      Scope = std::move(scope);
+      ::xmp_set_voices_tap(Ctx->Get(), nullptr, nullptr, nullptr);
+      Output.reset();
+      if (Scope)
+      {
+        ApplyParameters();
+        xmp_module_info info;
+        Ctx->Call(&::xmp_get_module_info, &info);
+        const bool paula = ChannelsCount == 4 && String(info.mod->type).find("Protracker") != String::npos;
+        VoicesGroup group;
+        group.Name = paula ? "Paula" : "Channels";
+        for (uint_t idx = 0; idx < VoicesCount(); ++idx)
+        {
+          group.Voices.emplace_back(paula ? Strings::Format("AUD{}", idx) : Strings::Format("{}", idx + 1));
+        }
+        Scope->SetVoicesGroups({group}, false);
+        Scope->SetDescription(Description());
+        UpdateVoicesTap();
+      }
+      return true;
+    }
+
   private:
+    uint_t VoicesCount() const
+    {
+      return std::min<uint_t>(ChannelsCount, 32);
+    }
+
+    String Description() const
+    {
+      return Strings::Format("libxmp {}, {}"sv, XMP_VERSION,
+                             Interpolation == XMP_INTERP_SPLINE    ? "spline"sv
+                             : Interpolation == XMP_INTERP_NEAREST ? "nearest"sv
+                                                                   : "linear"sv);
+    }
+
     void ApplyParameters()
     {
       if (Params.IsChanged())
       {
         using namespace Parameters::ZXTune::Core;
-        ApplyInterpolation(Parameters::GetInteger(*Params, DAC::INTERPOLATION, DAC::INTERPOLATION_DEFAULT));
+        const auto engine = Parameters::GetInteger(*Params, Amiga::ENGINE, Amiga::ENGINE_DEFAULT);
+        if (engine == Amiga::ENGINE_XMP)
+        {
+          // alternative replayer of ProTracker modules: Amiga settings
+          const auto interpolation =
+              Parameters::GetInteger(*Params, Amiga::INTERPOLATION, Amiga::INTERPOLATION_DEFAULT);
+          ApplyInterpolation(interpolation <= Amiga::INTERPOLATION_NEAREST  ? XMP_INTERP_NEAREST
+                             : interpolation <= Amiga::INTERPOLATION_LINEAR ? XMP_INTERP_LINEAR
+                                                                            : XMP_INTERP_SPLINE);
+          const auto separation = Math::Clamp<Parameters::IntType>(
+              Parameters::GetInteger(*Params, Amiga::SEPARATION, Amiga::SEPARATION_DEFAULT), 0, 100);
+          Ctx->Call(&::xmp_set_player, int(XMP_PLAYER_MIX), static_cast<int>(separation));
+        }
+        else
+        {
+          ApplyInterpolation(Parameters::GetInteger(*Params, DAC::INTERPOLATION, DAC::INTERPOLATION_DEFAULT)
+                                     != DAC::INTERPOLATION_NO
+                                 ? XMP_INTERP_SPLINE
+                                 : XMP_INTERP_LINEAR);
+        }
         ApplyMuting(Parameters::GetInteger(*Params, CHANNELS_MASK, CHANNELS_MASK_DEFAULT));
+        if (Scope)
+        {
+          Scope->SetDescription(Description());
+        }
       }
     }
 
-    void ApplyInterpolation(uint_t val)
+    void ApplyInterpolation(int interpolation)
     {
-      const int interpolation = val != Parameters::ZXTune::Core::DAC::INTERPOLATION_NO ? XMP_INTERP_SPLINE
-                                                                                       : XMP_INTERP_LINEAR;
+      Interpolation = interpolation;
       Ctx->Call(&::xmp_set_player, int(XMP_PLAYER_INTERP), interpolation);
     }
 
@@ -191,15 +270,155 @@ namespace Module::Xmp
         const int mute = (mask & (1 << chan)) ? 1 : 0;
         Ctx->Call(&::xmp_channel_mute, static_cast<int>(chan), mute);
       }
+      MuteMask = mask;
+    }
+
+    // separate voices are rendered only while consumed
+    void UpdateVoicesTap()
+    {
+      const bool active = Scope && Scope->IsActive();
+      if (active == (Output != nullptr))
+      {
+        return;
+      }
+      if (active)
+      {
+        Output = std::make_unique<Tracker::ChannelsOutput>(VoicesCount());
+        ::xmp_set_voices_tap(Ctx->Get(), &TapBegin, &TapMixed, this);
+      }
+      else
+      {
+        ::xmp_set_voices_tap(Ctx->Get(), nullptr, nullptr, nullptr);
+        Output.reset();
+      }
+    }
+
+    static void TapBegin(void* self, int count)
+    {
+      static_cast<Renderer*>(self)->Output->Begin(static_cast<std::size_t>(count));
+    }
+
+    static void TapMixed(void* self, int channel, const int* stereo, int count)
+    {
+      auto& renderer = *static_cast<Renderer*>(self);
+      renderer.Output->Mixed(static_cast<uint_t>(channel), stereo, static_cast<std::size_t>(count),
+                             ::xmp_get_voices_tap_shift(renderer.Ctx->Get()));
+    }
+
+    void FeedVoices(std::size_t frames)
+    {
+      const auto voices = VoicesCount();
+      Scope->Feed(0, voices, Output->Take(frames), static_cast<uint_t>(frames));
+      xmp_module_info info;
+      Ctx->Call(&::xmp_get_module_info, &info);
+      const auto& mod = *info.mod;
+      States.resize(voices);
+      for (uint_t idx = 0; idx < voices; ++idx)
+      {
+        const auto& ci = State.channel_info[idx];
+        Tracker::Channel chan;
+        const bool hasSample = ci.sample < mod.smp;
+        if (hasSample)
+        {
+          const auto& smp = mod.xxs[ci.sample];
+          chan.Sample = ci.sample + 1u;
+          chan.Length = smp.len;
+          chan.LoopStart = smp.lps;
+          chan.LoopEnd = smp.lpe;
+          const bool looped = (smp.flg & XMP_SAMPLE_LOOP) != 0;
+          const bool bits16 = (smp.flg & XMP_SAMPLE_16BIT) != 0;
+          chan.Flags |= (looped ? VoiceState::TRK_F_LOOPED : 0) | (bits16 ? VoiceState::TRK_F_16BIT : 0);
+          const bool playing = ci.period > 0 && (looped || ci.position < smp.len);
+          if (playing)
+          {
+            chan.Flags |= VoiceState::TRK_F_PLAYING;
+            chan.Frequency = ::xmp_get_period_hz(Ctx->Get(), ci.period);
+          }
+          if (smp.data && smp.len)
+          {
+            if (bits16)
+            {
+              Tracker::FillPeaks(reinterpret_cast<const int16_t*>(smp.data), smp.len, 1, 8, chan.Peaks);
+            }
+            else
+            {
+              Tracker::FillPeaks(reinterpret_cast<const int8_t*>(smp.data), smp.len, 1, 0, chan.Peaks);
+            }
+          }
+          std::strncpy(chan.Name, smp.name, sizeof(chan.Name) - 1);
+          if (ci.instrument < mod.ins)
+          {
+            if (!*chan.Name)
+            {
+              // ProTracker samples are named as instruments
+              std::strncpy(chan.Name, mod.xxi[ci.instrument].name, sizeof(chan.Name) - 1);
+            }
+            chan.Instrument = ci.instrument + 1u;
+            chan.Finetune = mod.xxi[ci.instrument].nsm > 0 ? mod.xxi[ci.instrument].sub[0].fin / 16 : 0;
+          }
+        }
+        chan.Position = ci.position;
+        chan.Volume = ci.volume;
+        chan.Level = ci.volume / 64.0;
+        chan.Pan = (int(ci.pan) - 128) / 128.0;
+        // keys are 0-based, notes of OpenMPT are 1-based (period 428 of ProTracker's C-2 is C-5 in both)
+        chan.Note = ci.note < XMP_MAX_KEYS ? ci.note + 1u : 0;
+        if ((MuteMask >> idx) & 1)
+        {
+          chan.Flags |= VoiceState::TRK_F_MUTED;
+        }
+        FillRows(mod, idx, chan);
+        States[idx] = Tracker::MakeVoice(chan, static_cast<uint_t>(State.speed), static_cast<uint_t>(State.row),
+                                         VoiceState::TRK_E_XMP << 4);
+      }
+      Scope->FeedVoices(0, States.data(), voices);
+    }
+
+    void FillRows(const xmp_module& mod, uint_t channel, Tracker::Channel& chan) const
+    {
+      if (State.pattern < 0 || State.pattern >= mod.pat)
+      {
+        return;
+      }
+      const auto& pattern = *mod.xxp[State.pattern];
+      const auto track = pattern.index[channel];
+      if (track < 0 || track >= mod.trk)
+      {
+        return;
+      }
+      const auto& trk = *mod.xxt[track];
+      for (int line = 0; line < VoiceState::TRK_ROWS_COUNT; ++line)
+      {
+        const auto row = State.row + line;
+        if (row >= trk.rows)
+        {
+          break;
+        }
+        const auto& ev = trk.event[row];
+        auto& dst = chan.Rows[line];
+        dst[0] = ev.note == 0             ? 0
+                 : ev.note == XMP_KEY_CUT ? 254
+                 : ev.note > XMP_MAX_KEYS ? 255
+                                          : static_cast<uint8_t>(ev.note);
+        dst[1] = ev.ins;
+        // ProTracker effects are kept as is
+        dst[2] = ev.fxt == 0 && ev.fxp == 0 ? 0 : ev.fxt < 16 ? static_cast<uint8_t>("0123456789ABCDEF"[ev.fxt]) : '?';
+        dst[3] = ev.fxp;
+      }
     }
 
   private:
     const Context::Ptr Ctx;
-    xmp_frame_info State;
+    xmp_frame_info State = {};
     Time::Microseconds TotalDuration;
     Parameters::TrackingHelper<Parameters::Accessor> Params;
     const uint_t SoundFreq;
     const uint_t ChannelsCount;
+    uint_t MuteMask = 0;
+    int Interpolation = XMP_INTERP_LINEAR;
+    VoicesScope::Ptr Scope;
+    std::unique_ptr<Tracker::ChannelsOutput> Output;
+    std::vector<VoiceState> States;
   };
 
   class Holder : public Module::Holder
@@ -453,6 +672,20 @@ namespace Module::Xmp
   ExternalParsingFactory::Ptr CreateSTIMFactory()
   {
     return MakePtr<Factory>(STIM_DESC.Loader);
+  }
+
+  Renderer::Ptr CreateModRenderer(const Binary::Data& data, uint_t samplerate, Parameters::Accessor::Ptr params)
+  {
+    try
+    {
+      auto ctx = MakePtr<Context>(data, &mod_loader);
+      xmp_module_info info;
+      ctx->Call(&::xmp_get_module_info, &info);
+      return MakePtr<Renderer>(static_cast<uint_t>(info.mod->chn), std::move(ctx), samplerate, std::move(params));
+    }
+    catch (const std::exception&)
+    {}
+    return {};
   }
 
   ExternalParsingFactory::Ptr CreateSTXFactory()

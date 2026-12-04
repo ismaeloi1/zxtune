@@ -396,6 +396,65 @@
     <!-- zxtune.core.sid.filter -->
     <string name="pref_zxtune_sid_filter_title">Filter emulation</string>
     <integer name="pref_zxtune_sid_filter_default">1</integer>
+    <!-- zxtune.core.amiga.* -->
+    <string name="pref_zxtune_amiga_title">Amiga (Paula) and trackers</string>
+    <string name="pref_zxtune_amiga_engine_title">Replayer</string>
+    <string name="pref_zxtune_amiga_engine_summary">Paula: libopenmpt with band limited steps of Paula DAC and Amiga output filters. Interpolated: libopenmpt resampling, clean and bright. libxmp: alternative ProTracker replayer, switched while playing</string>
+    <string-array name="pref_zxtune_amiga_engine_entries" translatable="false">
+        <item>Paula</item>
+        <item>Interpolated</item>
+        <item>libxmp</item>
+    </string-array>
+    <string-array name="pref_zxtune_amiga_engine_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+    <string name="pref_zxtune_amiga_engine_default" translatable="false">0</string>
+    <string name="pref_zxtune_amiga_model_title">Amiga model</string>
+    <string name="pref_zxtune_amiga_model_summary">A500: 4.9 kHz RC low-pass, warm. A1200: 32 kHz, brighter. Both have the LED filter (3.3 kHz, E0x command). Auto: A500 for ProTracker modules</string>
+    <string-array name="pref_zxtune_amiga_model_entries" translatable="false">
+        <item>Auto</item>
+        <item>A500</item>
+        <item>A1200</item>
+        <item>Unfiltered</item>
+    </string-array>
+    <string-array name="pref_zxtune_amiga_model_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </string-array>
+    <string name="pref_zxtune_amiga_model_default" translatable="false">0</string>
+    <string name="pref_zxtune_amiga_separation_title">Stereo separation</string>
+    <string name="pref_zxtune_amiga_separation_summary">0% merges both sides to mono, 100% is hard panning of Amiga (AUD0 and AUD3 left, AUD1 and AUD2 right), 20–40% is comfortable with headphones</string>
+    <integer name="pref_zxtune_amiga_separation_default">100</integer>
+    <string name="pref_zxtune_amiga_interpolation_title">Interpolation</string>
+    <string name="pref_zxtune_amiga_interpolation_summary">Used by Interpolated and libxmp replayers</string>
+    <string-array name="pref_zxtune_amiga_interpolation_entries" translatable="false">
+        <item>Nearest</item>
+        <item>Linear</item>
+        <item>Cubic</item>
+        <item>Sinc</item>
+    </string-array>
+    <string-array name="pref_zxtune_amiga_interpolation_values" translatable="false">
+        <item>1</item>
+        <item>2</item>
+        <item>4</item>
+        <item>8</item>
+    </string-array>
+    <string name="pref_zxtune_amiga_interpolation_default" translatable="false">8</string>
+    <string name="pref_ui_amiga_view_title">Dashboard view</string>
+    <string name="pref_ui_amiga_view_summary">Paula registers or tracker pattern, also switched by tap on dashboard</string>
+    <string-array name="pref_ui_amiga_view_entries" translatable="false">
+        <item>Paula</item>
+        <item>Pattern</item>
+    </string-array>
+    <string-array name="pref_ui_amiga_view_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+    <string name="pref_ui_amiga_view_default" translatable="false">0</string>
     <!-- zxtune.core.spc.engine -->
     <string name="pref_zxtune_spc_title">SNES (SPC, SNSF)</string>
     <string name="pref_zxtune_spc_engine_title">Emulation engine</string>

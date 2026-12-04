@@ -277,20 +277,136 @@ static void anticlick(struct context_data *ctx, int voc, int vol, int pan,
 /* Fill the output buffer calling one of the handlers. The buffer contains
  * sound for one tick (a PAL frame or 1/50s for standard vblank-timed mods)
  */
-void mixer_softmixer(struct context_data *ctx)
+
+static void mix_voice(struct context_data *ctx, mixer_set *mixers, struct mixer_voice *vi, int voc)
 {
 	struct player_data *p = &ctx->p;
 	struct mixer_data *s = &ctx->s;
 	struct module_data *m = &ctx->m;
 	struct xmp_module *mod = &m->mod;
 	struct xmp_sample *xxs;
-	struct mixer_voice *vi;
 	int samples, size;
-	int vol_l, vol_r, step, voc;
+	int vol_l, vol_r, step;
 	int prev_l, prev_r;
 	int lps, lpe;
 	int32 *buf_pos;
 	void (*mix_fn)(struct mixer_voice *, int *, int, int, int, int);
+
+
+	if (vi->period < 1) {
+		virt_resetvoice(ctx, voc, 1);
+		return;
+	}
+
+	vi->pos0 = vi->pos;
+
+	buf_pos = s->buf32;
+	vol_r = vi->vol * (0x80 - vi->pan);
+	vol_l = vi->vol * (0x80 + vi->pan);
+
+	step = ((int64)s->pbase << 24) / vi->period;
+
+	if (step == 0) {	/* otherwise m5v-nwlf.it crashes */
+		return;
+	}
+
+	if (vi->smp < mod->smp)
+		xxs = &mod->xxs[vi->smp];
+	else
+		xxs = &ctx->smix.xxs[vi->smp - mod->smp];
+
+	lps = xxs->lps;
+	lpe = xxs->lpe;
+
+	if (p->flags & XMP_FLAGS_FIXLOOP) {
+		lps >>= 1;
+	}
+
+	for (size = s->ticksize; size > 0; ) {
+		/* How many samples we can write before the loop break
+		 * or sample end... */
+		if (vi->pos >= vi->end) {
+			samples = 0;
+		} else {
+			const int64 samp = 1 + (((int64)(vi->end - vi->pos) << SMIX_SHIFT) - vi->frac) / step;
+		        /* ...inside the tick boundaries */
+			samples = samp > size ? size : samp;
+		}
+
+		if (vi->vol) {
+			int idx;
+			int mix_size = samples;
+			int mixer = vi->fidx & FIDX_FLAGMASK;
+
+			if (~s->format & XMP_FORMAT_MONO) {
+				mix_size *= 2;
+			}
+
+			/* For Hipolito's anticlick routine */
+			idx = mix_size;
+			if (mix_size >= 2) {
+				prev_r = buf_pos[idx - 2];
+				prev_l = buf_pos[idx - 1];
+			} else {
+				prev_r = prev_l = 0;
+			}
+
+			/* "Beautiful Ones" apparently uses 0xfe as
+			 * 'no filter' :\ */
+			if (vi->filter.cutoff >= 0xfe)
+				mixer &= ~FLAG_FILTER;
+
+			mix_fn = (*mixers)[mixer];
+
+			/* Call the output handler */
+			if (samples >= 0) {
+				mix_fn(vi, buf_pos, samples, vol_l,
+							vol_r, step);
+				buf_pos += mix_size;
+			}
+
+			/* For Hipolito's anticlick routine */
+			idx = 0;
+			if (mix_size >= 2) {
+				vi->sright = buf_pos[idx - 2] - prev_r;
+				vi->sleft = buf_pos[idx - 1] - prev_l;
+			}
+		}
+
+                        const int64 newPos = (int64)step * samples + vi->frac;
+		vi->frac = newPos & SMIX_MASK;
+		vi->pos += newPos >> SMIX_SHIFT;
+
+		/* No more samples in this tick */
+		size -= samples;
+		if (size <= 0)
+			continue;
+
+		/* First sample loop run */
+		if (~xxs->flg & XMP_SAMPLE_LOOP) {
+			anticlick(ctx, voc, 0, 0, buf_pos, size);
+			virt_resetvoice(ctx, voc, 0);
+			size = 0;
+			continue;
+		}
+
+		vi->pos -= lpe - lps;	/* forward loop */
+		vi->end = lpe;
+		vi->sample_loop = 1;
+
+		if (xxs->flg & XMP_SAMPLE_LOOP_BIDIR) {
+			vi->end += lpe - lps;
+			vi->pos -= lpe - lps;	/* forward loop */
+		}
+	}
+}
+
+void mixer_softmixer(struct context_data *ctx)
+{
+	struct player_data *p = &ctx->p;
+	struct mixer_data *s = &ctx->s;
+	struct mixer_voice *vi;
+	int size, voc;
 	mixer_set *mixers;
 
 	switch (s->interp) {
@@ -311,117 +427,37 @@ void mixer_softmixer(struct context_data *ctx)
 
 	rampdown(ctx, -1, NULL, 0);	/* Anti-click */
 
+	if (s->tap_mixed) {
+		const int need = s->ticksize * 2;
+		if (s->tap_buf_size < need) {
+			free(s->tap_buf);
+			s->tap_buf = malloc(sizeof(int32) * need);
+			s->tap_buf_size = s->tap_buf ? need : 0;
+		}
+		if (s->tap_buf == NULL)
+			s->tap_mixed = NULL;
+		else
+			s->tap_begin(s->tap_opaque, s->ticksize);
+	}
+
 	for (voc = 0; voc < p->virt.maxvoc; voc++) {
 		vi = &p->virt.voice_array[voc];
 
 		if (vi->chn < 0 || vi->sptr == NULL)
 			continue;
 
-		if (vi->period < 1) {
-			virt_resetvoice(ctx, voc, 1);
-			continue;
-		}
-
-		vi->pos0 = vi->pos;
-
-		buf_pos = s->buf32;
-		vol_r = vi->vol * (0x80 - vi->pan);
-		vol_l = vi->vol * (0x80 + vi->pan);
-
-		step = ((int64)s->pbase << 24) / vi->period;
-
-		if (step == 0) {	/* otherwise m5v-nwlf.it crashes */
-			continue;
-		}
-
-		if (vi->smp < mod->smp)
-			xxs = &mod->xxs[vi->smp];
-		else
-			xxs = &ctx->smix.xxs[vi->smp - mod->smp];
-
-		lps = xxs->lps;
-		lpe = xxs->lpe;
-
-		if (p->flags & XMP_FLAGS_FIXLOOP) {
-			lps >>= 1;
-		}
-
-		for (size = s->ticksize; size > 0; ) {
-			/* How many samples we can write before the loop break
-			 * or sample end... */
-			if (vi->pos >= vi->end) {
-				samples = 0;
-			} else {
-				const int64 samp = 1 + (((int64)(vi->end - vi->pos) << SMIX_SHIFT) - vi->frac) / step;
-			        /* ...inside the tick boundaries */
-				samples = samp > size ? size : samp;
-			}
-
-			if (vi->vol) {
-				int idx;
-				int mix_size = samples;
-				int mixer = vi->fidx & FIDX_FLAGMASK;
-
-				if (~s->format & XMP_FORMAT_MONO) {
-					mix_size *= 2;
-				}
-
-				/* For Hipolito's anticlick routine */
-				idx = mix_size;
-				if (mix_size >= 2) {
-					prev_r = buf_pos[idx - 2];
-					prev_l = buf_pos[idx - 1];
-				} else {
-					prev_r = prev_l = 0;
-				}
-
-				/* "Beautiful Ones" apparently uses 0xfe as
-				 * 'no filter' :\ */
-				if (vi->filter.cutoff >= 0xfe)
-					mixer &= ~FLAG_FILTER;
-
-				mix_fn = (*mixers)[mixer];
-
-				/* Call the output handler */
-				if (samples >= 0) {
-					mix_fn(vi, buf_pos, samples, vol_l,
-								vol_r, step);
-					buf_pos += mix_size;
-				}
-
-				/* For Hipolito's anticlick routine */
-				idx = 0;
-				if (mix_size >= 2) {
-					vi->sright = buf_pos[idx - 2] - prev_r;
-					vi->sleft = buf_pos[idx - 1] - prev_l;
-				}
-			}
-
-                        const int64 newPos = (int64)step * samples + vi->frac;
-			vi->frac = newPos & SMIX_MASK;
-			vi->pos += newPos >> SMIX_SHIFT;
-
-			/* No more samples in this tick */
-			size -= samples;
-			if (size <= 0)
-				continue;
-
-			/* First sample loop run */
-			if (~xxs->flg & XMP_SAMPLE_LOOP) {
-				anticlick(ctx, voc, 0, 0, buf_pos, size);
-				virt_resetvoice(ctx, voc, 0);
-				size = 0;
-				continue;
-			}
-
-			vi->pos -= lpe - lps;	/* forward loop */
-			vi->end = lpe;
-			vi->sample_loop = 1;
-
-			if (xxs->flg & XMP_SAMPLE_LOOP_BIDIR) {
-				vi->end += lpe - lps;
-				vi->pos -= lpe - lps;	/* forward loop */
-			}
+		/* contribution of voice is the difference of mix buffer before and after it */
+		if (s->tap_mixed && (~s->format & XMP_FORMAT_MONO)) {
+			const int owner = vi->root >= 0 ? vi->root : vi->chn;
+			const int need = s->ticksize * 2;
+			int idx;
+			memcpy(s->tap_buf, s->buf32, sizeof(int32) * need);
+			mix_voice(ctx, mixers, vi, voc);
+			for (idx = 0; idx < need; idx++)
+				s->tap_buf[idx] = s->buf32[idx] - s->tap_buf[idx];
+			s->tap_mixed(s->tap_opaque, owner, s->tap_buf, s->ticksize);
+		} else {
+			mix_voice(ctx, mixers, vi, voc);
 		}
 	}
 
@@ -653,4 +689,34 @@ void mixer_off(struct context_data *ctx)
 	free(s->buf32);
 	s->buf32 = NULL;
 	s->buffer = NULL;
+}
+
+void xmp_set_voices_tap(xmp_context opaque, void (*begin)(void *, int), void (*mixed)(void *, int, const int *, int), void *data)
+{
+	struct context_data *ctx = (struct context_data *)opaque;
+	struct mixer_data *s = &ctx->s;
+	s->tap_begin = begin;
+	s->tap_mixed = begin ? (void (*)(void *, int, const int32 *, int))mixed : NULL;
+	s->tap_opaque = data;
+	if (!s->tap_mixed) {
+		free(s->tap_buf);
+		s->tap_buf = NULL;
+		s->tap_buf_size = 0;
+	}
+}
+
+int xmp_get_voices_tap_shift(xmp_context opaque)
+{
+	struct context_data *ctx = (struct context_data *)opaque;
+	return DOWNMIX_SHIFT - ctx->s.amplify;
+}
+
+double xmp_get_period_hz(xmp_context opaque, unsigned int period)
+{
+	struct context_data *ctx = (struct context_data *)opaque;
+	struct mixer_data *s = &ctx->s;
+	if (period < 1)
+		return 0;
+	/* see step calculation in mix_voice */
+	return (double)(((int64)s->pbase << 24) / period) * s->freq / (1 << SMIX_SHIFT);
 }

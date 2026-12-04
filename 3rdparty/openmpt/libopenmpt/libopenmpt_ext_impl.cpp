@@ -14,9 +14,13 @@
 
 #include "libopenmpt_ext_impl.hpp"
 
+#include <algorithm>
+#include <cstring>
+
 #include "mpt/base/saturate_round.hpp"
 
 #include "soundlib/Sndfile.h"
+#include "soundlib/mod_specifications.h"
 
 // assume OPENMPT_NAMESPACE is OpenMPT
 
@@ -66,7 +70,7 @@ namespace openmpt {
 
 	module_ext_impl::~module_ext_impl() {
 
-
+		m_sndFile->m_channelsTap = nullptr;
 
 		/* add stuff here */
 
@@ -87,6 +91,8 @@ namespace openmpt {
 			return dynamic_cast< ext::interactive2 * >( this );
 		} else if ( interface_id == ext::interactive3_id ) {
 			return dynamic_cast< ext::interactive3 * >( this );
+		} else if ( interface_id == ext::zxtune_voices_id ) {
+			return dynamic_cast< ext::zxtune_voices * >( this );
 
 
 
@@ -351,6 +357,131 @@ namespace openmpt {
 			throw openmpt::exception("invalid tempo");
 		}
 		m_sndFile->m_PlayState.m_nMusicTempo = decltype( m_sndFile->m_PlayState.m_nMusicTempo )( tempo );
+	}
+
+	class module_ext_impl::voices_tap_adapter : public OpenMPT::CSoundFile::ChannelsTap {
+	public:
+		explicit voices_tap_adapter( ext::zxtune_voices::tap & receiver ) : m_receiver( receiver ) {}
+
+		void Begin( OpenMPT::uint32 count ) override {
+			m_receiver.begin( count );
+		}
+
+		void Mixed( OpenMPT::CHANNELINDEX channel, const OpenMPT::mixsample_t * stereo, OpenMPT::uint32 count ) override {
+			static_assert( sizeof( OpenMPT::mixsample_t ) == sizeof( std::int32_t ) );
+			m_receiver.mixed( channel, reinterpret_cast<const std::int32_t *>( stereo ), count );
+		}
+
+	private:
+		ext::zxtune_voices::tap & m_receiver;
+	};
+
+	void module_ext_impl::set_voices_tap( tap * receiver ) {
+		if ( receiver ) {
+			m_voicesTap = std::make_unique<voices_tap_adapter>( *receiver );
+			m_sndFile->m_channelsTap = m_voicesTap.get();
+		} else {
+			m_sndFile->m_channelsTap = nullptr;
+			m_voicesTap.reset();
+		}
+	}
+
+	namespace {
+
+	template <class T>
+	void sample_peaks( const T * data, std::size_t frames, std::size_t step, std::uint8_t ( &peaks )[32], int shift ) {
+		const std::size_t parts = sizeof( peaks );
+		for ( std::size_t part = 0; part < parts; ++part ) {
+			const std::size_t begin = frames * part / parts;
+			const std::size_t end = std::max( begin + 1, frames * ( part + 1 ) / parts );
+			int peak = 0;
+			for ( std::size_t pos = begin; pos < end && pos < frames; ++pos ) {
+				peak = std::max( peak, std::abs( int( data[pos * step] ) ) );
+			}
+			peaks[part] = static_cast<std::uint8_t>( std::min( 255, ( peak >> shift ) * 2 ) );
+		}
+	}
+
+	} // namespace
+
+	void module_ext_impl::get_channels_state( std::vector<channel_state> & states ) {
+		const auto & sndFile = *m_sndFile;
+		const auto & specs = sndFile.GetModSpecifications();
+		const OpenMPT::CHANNELINDEX channels = sndFile.GetNumChannels();
+		states.resize( channels );
+		const double mixFreq = sndFile.m_MixerSettings.gdwMixingFreq;
+		for ( OpenMPT::CHANNELINDEX idx = 0; idx < channels; ++idx ) {
+			const auto & chn = sndFile.m_PlayState.Chn[idx];
+			auto & out = states[idx];
+			out = channel_state{};
+			out.playing = chn.pCurrentSample != nullptr && chn.increment.GetRaw() != 0 && !chn.dwFlags[OpenMPT::CHN_MUTE];
+			out.frequency = out.playing ? std::abs( chn.increment.ToDouble() ) * mixFreq : 0.0;
+			out.position = chn.position.GetInt();
+			out.length = chn.nLength;
+			out.loop_start = chn.nLoopStart;
+			out.loop_end = chn.nLoopEnd;
+			out.looped = chn.dwFlags[OpenMPT::CHN_LOOP];
+			out.sixteen_bit = chn.dwFlags[OpenMPT::CHN_16BIT];
+			out.surround = chn.dwFlags[OpenMPT::CHN_SURROUND];
+			out.led_filter = chn.dwFlags[OpenMPT::CHN_AMIGAFILTER];
+			// nRealVolume is 14 bits
+			out.volume = out.playing ? std::min( 1.0, chn.nRealVolume / 16384.0 ) : 0.0;
+			out.panning = std::clamp( ( chn.nRealPan - 128 ) / 128.0, -1.0, 1.0 );
+			out.channel_volume = std::min( 64, chn.nVolume / 4 );
+			out.note = chn.nNote;
+			out.finetune = chn.nFineTune;
+			out.instrument = chn.pModInstrument ? static_cast<std::int32_t>( std::find_if( std::begin( sndFile.Instruments ), std::end( sndFile.Instruments ), [&]( const OpenMPT::ModInstrument * ins ) { return ins == chn.pModInstrument; } ) - std::begin( sndFile.Instruments ) ) : 0;
+			if ( out.instrument >= static_cast<std::int32_t>( std::size( sndFile.Instruments ) ) ) {
+				out.instrument = 0;
+			}
+			if ( chn.pModSample ) {
+				std::int32_t smp = 0;
+				for ( OpenMPT::SAMPLEINDEX idx = 1; idx <= sndFile.GetNumSamples(); ++idx ) {
+					if ( &sndFile.GetSample( idx ) == chn.pModSample ) {
+						smp = idx;
+						break;
+					}
+				}
+				if ( smp > 0 ) {
+					out.sample = smp;
+					const auto name = sndFile.GetSampleName( static_cast<OpenMPT::SAMPLEINDEX>( smp ) );
+					std::strncpy( out.name, name ? name : "", sizeof( out.name ) - 1 );
+					const auto & sample = *chn.pModSample;
+					if ( sample.HasSampleData() ) {
+						const std::size_t step = sample.GetNumChannels();
+						if ( sample.GetElementarySampleSize() == 1 ) {
+							sample_peaks( sample.sample8(), sample.nLength, step, out.peaks, 0 );
+						} else {
+							sample_peaks( sample.sample16(), sample.nLength, step, out.peaks, 8 );
+						}
+					}
+				}
+			}
+			const auto pattern = sndFile.m_PlayState.m_nPattern;
+			if ( sndFile.Patterns.IsValidPat( pattern ) ) {
+				const auto & pat = sndFile.Patterns[pattern];
+				for ( std::size_t line = 0; line < std::size( out.rows ); ++line ) {
+					const auto row = sndFile.m_PlayState.m_nRow + line;
+					if ( !pat.IsValidRow( static_cast<OpenMPT::ROWINDEX>( row ) ) || idx >= pat.GetNumChannels() ) {
+						break;
+					}
+					const auto & cmd = *pat.GetpModCommand( static_cast<OpenMPT::ROWINDEX>( row ), idx );
+					auto & dst = out.rows[line];
+					dst[0] = cmd.IsNote() ? cmd.note : ( cmd.note == OpenMPT::NOTE_NOTECUT ? 254 : ( cmd.note == OpenMPT::NOTE_KEYOFF || cmd.note == OpenMPT::NOTE_FADE ? 255 : 0 ) );
+					dst[1] = cmd.instr;
+					dst[2] = cmd.command != OpenMPT::CMD_NONE ? static_cast<std::uint8_t>( specs.GetEffectLetter( cmd.command ) ) : 0;
+					dst[3] = cmd.param;
+				}
+			}
+		}
+	}
+
+	bool module_ext_impl::is_paula_emulated() const {
+		return m_sndFile->m_SongFlags[OpenMPT::SONG_ISAMIGA] && m_sndFile->m_Resampler.m_Settings.emulateAmiga != OpenMPT::Resampling::AmigaFilter::Off;
+	}
+
+	std::int32_t module_ext_impl::get_current_speed_ticks() const {
+		return m_sndFile->m_PlayState.m_nMusicSpeed;
 	}
 
 	/* add stuff here */

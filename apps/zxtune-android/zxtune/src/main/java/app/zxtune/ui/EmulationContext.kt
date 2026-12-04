@@ -27,6 +27,7 @@ class EmulationContext(val chips: Set<String>, val names: List<String>) {
         const val MT32 = "mt32"
         const val SID = "sid"
         const val SPC = "spc"
+        const val AMIGA = "amiga"
 
         // Yamaha FM chips of libvgm, see FmPresets
         const val FM_OPN2 = "fm.opn2"
@@ -60,6 +61,9 @@ class EmulationContext(val chips: Set<String>, val names: List<String>) {
         )
         private val SAA_TYPES = setOf("COP")
 
+        // Tracker modules (libopenmpt/libxmp): replayer, Paula emulation and stereo separation, see zxtune.core.amiga.*
+        private val TRACKER_TYPES = DAC_TYPES - setOf("CHI", "DMM", "DST", "ET1", "PDT", "SQD", "STR")
+
         private val AMBIGUOUS_TYPES = AY_TYPES intersect DAC_TYPES
 
         // Multitrack ZX container: any of ZX chips is possible
@@ -77,7 +81,7 @@ class EmulationContext(val chips: Set<String>, val names: List<String>) {
             // actual chips are known only when playback is started
             val known = groups.isNotEmpty() || description.isNotBlank()
             val chips = live + if (known && type in AMBIGUOUS_TYPES) {
-                byType - if (AYM in live) DAC else AYM
+                byType - if (AYM in live) setOf(DAC, AMIGA) else setOf(AYM)
             } else {
                 byType
             }
@@ -94,6 +98,7 @@ class EmulationContext(val chips: Set<String>, val names: List<String>) {
             if (type in TFM_TYPES) add(FM)
             if (type in DAC_TYPES) add(DAC)
             if (type in SAA_TYPES) add(SAA)
+            if (type in TRACKER_TYPES) add(AMIGA)
             if (type == "SID") add(SID)
             if (type == "SPC" || type == "SNSF") add(SPC)
             if (type == "MIDI") add(MT32)
@@ -116,6 +121,7 @@ class EmulationContext(val chips: Set<String>, val names: List<String>) {
             if (groups.any { it.startsWith("SID") } || description.contains("MOS")) add(SID)
             if (description.contains("Munt")) add(MT32)
             if (groups.any { it.startsWith("S-DSP") }) add(SPC)
+            if (groups.any { it.startsWith("Paula") }) add(AMIGA)
         }
 
         // libvgm devices names, see 3rdparty/vgm/emu/cores/*intf.c

@@ -575,4 +575,55 @@ namespace Parameters::ZXTune::Core
     const auto VOICES = PREFIX + "voices"_id;
     //@}
   }  // namespace MT32
+
+  //! @brief Amiga (Paula) and other tracker modules parameters namespace
+  namespace Amiga
+  {
+    //! @brief Parameters#ZXTune#Core#Amiga namespace prefix
+    const auto PREFIX = Core::PREFIX + "amiga"_id;
+
+    //@{
+    //! @name Replayer and resampling engine
+    //! libopenmpt with Paula emulation (band limited steps of DAC output and Amiga filters) for Amiga formats
+    const IntType ENGINE_PAULA = 0;
+    //! libopenmpt with interpolation (see INTERPOLATION)
+    const IntType ENGINE_INTERPOLATED = 1;
+    //! libxmp replayer (ProTracker modules only), others are played by libopenmpt
+    const IntType ENGINE_XMP = 2;
+    const IntType ENGINE_DEFAULT = ENGINE_PAULA;
+    const auto ENGINE = PREFIX + "engine"_id;
+    //@}
+
+    //@{
+    //! @name Amiga model for Paula emulation: output filters
+    //! A500 for ProTracker 1/2 modules, A1200 for others
+    const IntType MODEL_AUTO = 0;
+    //! 4.9kHz RC low-pass, LED filter (3.3kHz Butterworth) controlled by E0x command
+    const IntType MODEL_A500 = 1;
+    //! 32kHz RC low-pass, LED filter
+    const IntType MODEL_A1200 = 2;
+    //! no filters at all, pure DAC steps
+    const IntType MODEL_UNFILTERED = 3;
+    const IntType MODEL_DEFAULT = MODEL_AUTO;
+    const auto MODEL = PREFIX + "model"_id;
+    //@}
+
+    //@{
+    //! @name Stereo separation in percents: 0 mixes both sides to mono, 100 is Amiga hard panning
+    const IntType SEPARATION_MIN = 0;
+    const IntType SEPARATION_MAX = 200;
+    const IntType SEPARATION_DEFAULT = 100;
+    const auto SEPARATION = PREFIX + "separation"_id;
+    //@}
+
+    //@{
+    //! @name Interpolation of ENGINE_INTERPOLATED: taps count of filter (1 nearest, 2 linear, 4 cubic, 8 sinc)
+    const IntType INTERPOLATION_NEAREST = 1;
+    const IntType INTERPOLATION_LINEAR = 2;
+    const IntType INTERPOLATION_CUBIC = 4;
+    const IntType INTERPOLATION_SINC = 8;
+    const IntType INTERPOLATION_DEFAULT = INTERPOLATION_SINC;
+    const auto INTERPOLATION = PREFIX + "interpolation"_id;
+    //@}
+  }  // namespace Amiga
 }  // namespace Parameters::ZXTune::Core
