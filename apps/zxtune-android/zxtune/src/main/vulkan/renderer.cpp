@@ -70,8 +70,18 @@ namespace VulkanScope
   // slow release to avoid visible pumping. Limited to not amplify noise of silent voices
   const float AUTO_GAIN_TARGET = 0.9f;
   const float AUTO_GAIN_MAX = 8.0f;
-  // per frame, ~0.5s to rise at 120Hz
-  const float AUTO_GAIN_RELEASE = 0.04f;
+  // exponential release, ~0.5s to rise (was 0.04 per frame at 120Hz), see ScopeDisplay.kt AutoGain
+  const double AUTO_GAIN_RELEASE_TAU_NS = 204e6;
+  const int64_t NOMINAL_FRAME_NS = 8333333;
+  // long pauses don't reset level at once
+  const int64_t MAX_FRAME_NS = 250000000;
+
+  float ReleaseFactor(int64_t last, int64_t now)
+  {
+    const auto elapsed = now - last;
+    const auto dt = last != 0 && now != 0 && elapsed > 0 ? std::min(elapsed, MAX_FRAME_NS) : NOMINAL_FRAME_NS;
+    return static_cast<float>(1.0 - std::exp(-double(dt) / AUTO_GAIN_RELEASE_TAU_NS));
+  }
 
   ScopeRenderer::ScopeRenderer(const Device& device, VkFormat format, VkImageLayout finalLayout)
     : Dev(device)
@@ -787,9 +797,11 @@ namespace VulkanScope
   }
 
   void ScopeRenderer::Write(uint32_t image, const int16_t* samples, uint32_t channels, uint32_t points, int gainPercent,
-                            const float* shapes, uint32_t shapesCount)
+                            const float* shapes, uint32_t shapesCount, int64_t nanos)
   {
     auto& frame = Frames.at(image);
+    const auto release = ReleaseFactor(LastNanos, nanos);
+    LastNanos = nanos;
     auto* header = static_cast<FrameHeader*>(frame.Mapped);
     channels = std::min({channels, TracesCount, MAX_CHANNELS});
     points = std::min(points, MAX_POINTS);
@@ -811,7 +823,7 @@ namespace VulkanScope
         }
         const float level = peak / 32768.0f;
         auto& smoothed = SmoothedPeaks[chan];
-        smoothed = level > smoothed ? level : smoothed + (level - smoothed) * AUTO_GAIN_RELEASE;
+        smoothed = level > smoothed ? level : smoothed + (level - smoothed) * release;
         gain = std::max(AUTO_GAIN_TARGET / std::max(smoothed, AUTO_GAIN_TARGET / AUTO_GAIN_MAX), 1.0f);
       }
       header->Gains[chan] = gain;

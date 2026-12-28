@@ -63,19 +63,23 @@ class SidDashboardView @JvmOverloads constructor(
         listener = { requestRedraw() }
     }
 
-    // Oscilloscope publishes gauges at display rate (up to 120-144Hz), while redrawing of the whole dashboard at such
+    // Oscilloscope publishes gauges at display rate (up to 165Hz), while redrawing of the whole dashboard at such
     // rate takes UI and render threads and GPU time from oscilloscope (it was 47fps instead of 120). So requests are
-    // collapsed and limited to DASHBOARD_FPS, each redraw takes the latest data (of the moment displayed by scope).
+    // collapsed and limited to about DASHBOARD_FPS by whole refresh periods (60 on 60/120Hz, 72 on 144Hz, 55 on 165Hz,
+    // evenly paced), each redraw takes the latest data (of the moment displayed by scope).
     private val redrawPending = AtomicBoolean(false)
 
     @Volatile
     private var lastDrawNanos = 0L
 
+    @Volatile
+    private var minRedrawInterval = redrawInterval(FramePacing.DEFAULT_VSYNC_NS)
+
     private fun requestRedraw() {
         if (!redrawPending.compareAndSet(false, true)) {
             return
         }
-        val wait = lastDrawNanos + MIN_REDRAW_INTERVAL_NS - System.nanoTime()
+        val wait = lastDrawNanos + minRedrawInterval - System.nanoTime()
         if (wait > 0) {
             // not dropped, else the last data is not displayed if no more data is published (e.g. paused)
             postInvalidateDelayed((wait + 999_999) / 1_000_000)
@@ -522,6 +526,10 @@ class SidDashboardView @JvmOverloads constructor(
         if (source != null && now - lastStatusTime > STATUS_PERIOD_NS) {
             lastStatusTime = now
             requestStatus()
+            // refresh rate may be changed by system or scope's request
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                display?.let { minRedrawInterval = redrawInterval(FramePacing.vsyncNanos(it.refreshRate)) }
+            }
         }
         updateTextLines()
         val textHeight = textPaint.fontSpacing * textLines.size + padding()
@@ -2748,9 +2756,10 @@ class SidDashboardView @JvmOverloads constructor(
 
         private const val STATUS_PERIOD_NS = 500_000_000L
 
-        // smooth enough for gauges, vsync timestamps jitter is allowed
+        // smooth enough for gauges
         private const val DASHBOARD_FPS = 60
-        private const val MIN_REDRAW_INTERVAL_NS = 1_000_000_000L / DASHBOARD_FPS - 2_000_000L
+
+        internal fun redrawInterval(vsyncNanos: Long) = FramePacing.minInterval(vsyncNanos, FramePacing.periodsNearest(vsyncNanos, DASHBOARD_FPS))
 
         // Waveform bits and flags: Sync, Ring modulation, Test, Filtered
         internal fun waveTitle(control: Int, filtered: Boolean) = buildString {

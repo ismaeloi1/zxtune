@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.view.Display
 import android.view.Surface
 import android.view.Window
 
@@ -20,10 +21,7 @@ fun Window.requestRefreshRate(maxFps: Int) {
     runCatching {
         @Suppress("DEPRECATION")
         val display = windowManager.defaultDisplay ?: return
-        val current = display.mode
-        val sameSize = display.supportedModes.filter {
-            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }
+        val sameSize = display.sameSizeModes()
         // small tolerance for rates like 59.94
         val limited = if (maxFps > 0) sameSize.filter { it.refreshRate <= maxFps + 1f } else sameSize
         val best = (limited.ifEmpty { sameSize }).let { modes ->
@@ -35,6 +33,24 @@ fun Window.requestRefreshRate(maxFps: Int) {
             }
         }
     }
+}
+
+// mode of another resolution (e.g. 165Hz only at lower one) would resize surfaces
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.M)
+private fun Display.sameSizeModes(): List<Display.Mode> {
+    val current = mode
+    return supportedModes.filter {
+        it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+    }
+}
+
+/**
+ * The highest refresh rate available without resolution change, null if unknown
+ */
+fun Display.maxRefreshRate(): Float? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    runCatching { sameSizeModes().maxOfOrNull { it.refreshRate } }.getOrNull()
+} else {
+    null
 }
 
 /**

@@ -217,7 +217,8 @@ class VulkanOscilloscopeView internal constructor(
         frame.points,
         gainPercent,
         shapes.data,
-        shapes.count
+        shapes.count,
+        frame.nanos,
     )
 
     // Layout, size or displayed mode is changed, so static data is updated

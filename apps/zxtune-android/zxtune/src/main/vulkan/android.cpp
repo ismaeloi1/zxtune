@@ -194,7 +194,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_setTraces(JNIEn
 EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_render(JNIEnv* env, jobject /*self*/, jlong handle,
                                                                         jshortArray samples, jint channels, jint points,
                                                                         jint gainPercent, jfloatArray shapes,
-                                                                        jint shapesCount)
+                                                                        jint shapesCount, jlong nanos)
 {
   return Call(
       "render",
@@ -221,7 +221,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_render(JNIEnv* 
           env->GetFloatArrayRegion(shapes, 0, static_cast<jsize>(floats), ctx->Shapes.data());
         }
         return static_cast<jint>(ctx->Chain->Render(ctx->Samples.data(), channels, points, gainPercent,
-                                                    ctx->Shapes.data(), static_cast<uint32_t>(shapesCount)));
+                                                    ctx->Shapes.data(), static_cast<uint32_t>(shapesCount), nanos));
       },
       RESULT_ERROR);
 }
@@ -257,7 +257,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_startOffscreen(
                                                                                 jlong handle, jshortArray samples,
                                                                                 jint channels, jint points,
                                                                                 jint gainPercent, jfloatArray shapes,
-                                                                                jint shapesCount)
+                                                                                jint shapesCount, jlong nanos)
 {
   return Call(
       "startOffscreen",
@@ -282,7 +282,7 @@ EXPORTED jint JNICALL Java_app_zxtune_ui_views_VulkanScopeNative_startOffscreen(
           env->GetFloatArrayRegion(shapes, 0, static_cast<jsize>(floats), ctx->Shapes.data());
         }
         ctx->Memory->Start(ctx->Samples.data(), channels, points, gainPercent, ctx->Shapes.data(),
-                           static_cast<uint32_t>(shapesCount));
+                           static_cast<uint32_t>(shapesCount), nanos);
         return jint(0);
       },
       RESULT_ERROR);

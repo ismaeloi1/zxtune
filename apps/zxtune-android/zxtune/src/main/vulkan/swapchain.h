@@ -40,8 +40,9 @@ namespace VulkanScope
     Result Update();
 
     //! @param shapes see ScopeRenderer::Write
+    //! @param nanos time of frame, see ScopeRenderer::Write
     Result Render(const int16_t* samples, uint32_t channels, uint32_t points, int gainPercent, const float* shapes,
-                  uint32_t shapesCount);
+                  uint32_t shapesCount, int64_t nanos);
 
     ScopeRenderer& Renderer()
     {

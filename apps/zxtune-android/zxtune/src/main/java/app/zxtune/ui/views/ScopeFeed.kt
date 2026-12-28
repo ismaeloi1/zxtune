@@ -124,9 +124,11 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
     private var voicesLayout = VoicesLayout.MASTER
     private var lastFrameTime = 0L
     private var lastVsyncTime = 0L
-    private var vsyncPeriod = DEFAULT_VSYNC_NS
+    private var vsyncPeriod = FramePacing.DEFAULT_VSYNC_NS
+    private var vsyncMeasured = false
     private var vsyncWindowMin = Long.MAX_VALUE
     private var vsyncWindowSize = 0
+    private var framePeriods = 1
     private var isRunning = false
 
     // frames are requested by video export, not by vsync
@@ -137,7 +139,7 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
      * Expected interval between frames, for performance hints
      */
     @Volatile
-    var targetNanos = DEFAULT_VSYNC_NS
+    var targetNanos = FramePacing.DEFAULT_VSYNC_NS
         private set
 
     private val thread = sharedThread
@@ -180,6 +182,10 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
                 choreographer.removeFrameCallback(frameCallback)
                 hint.release()
                 lastVsyncTime = 0
+                // mode may be changed while stopped
+                vsyncMeasured = false
+                vsyncWindowMin = Long.MAX_VALUE
+                vsyncWindowSize = 0
             }
         }
     }
@@ -223,13 +229,18 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
         }
     }
 
-    // refresh rate may change at any moment (e.g. by power saving or adaptive refresh rate)
+    // refresh rate may change at any moment (e.g. by power saving or adaptive refresh rate, 60..165Hz)
     private fun trackVsync(frameTimeNanos: Long) {
         if (lastVsyncTime != 0L) {
             // minimal interval among several ones, so skipped vsyncs are ignored
             val interval = frameTimeNanos - lastVsyncTime
-            if (interval >= MIN_VSYNC_NS) {
+            if (interval in MIN_VSYNC_NS..MAX_VSYNC_NS) {
                 vsyncWindowMin = minOf(vsyncWindowMin, interval)
+                // the first one is used at once, else limit is applied by default 60Hz period for a while
+                if (!vsyncMeasured) {
+                    vsyncPeriod = interval
+                    vsyncMeasured = true
+                }
             }
             if (++vsyncWindowSize == VSYNC_WINDOW && vsyncWindowMin != Long.MAX_VALUE) {
                 vsyncPeriod = vsyncWindowMin
@@ -238,19 +249,17 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
             }
         }
         lastVsyncTime = frameTimeNanos
-        val fps = maxFps
-        targetNanos = if (fps > 0) maxOf(vsyncPeriod, 1_000_000_000L / fps) else vsyncPeriod
+        framePeriods = FramePacing.periodsNotExceeding(vsyncPeriod, maxFps)
+        targetNanos = framePeriods * vsyncPeriod
     }
 
-    // vsync timestamps are jittered, so some slack is allowed to not skip frames at exact limit
+    // presented each [framePeriods] vsyncs, half of period is allowed for timestamps jitter
     private fun isThrottled(frameTimeNanos: Long): Boolean {
-        val fps = maxFps
-        if (fps <= 0 || lastFrameTime == 0L) {
+        if (framePeriods <= 1 || lastFrameTime == 0L) {
             lastFrameTime = frameTimeNanos
             return false
         }
-        val minInterval = 1_000_000_000L / fps
-        if (frameTimeNanos - lastFrameTime < minInterval - THROTTLE_SLACK_NS) {
+        if (frameTimeNanos - lastFrameTime < FramePacing.minInterval(vsyncPeriod, framePeriods)) {
             return true
         }
         lastFrameTime = frameTimeNanos
@@ -379,11 +388,12 @@ internal class ScopeFeed(context: android.content.Context, private val sink: Sin
         private val sharedThread by lazy {
             HandlerThread("ScopeFeed", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
         }
-        private const val THROTTLE_SLACK_NS = 2_000_000L
-        private const val DEFAULT_VSYNC_NS = 16_666_667L
 
-        // 240Hz
+        // 250Hz
         private const val MIN_VSYNC_NS = 4_000_000L
+
+        // 20Hz, longer ones are skipped frames
+        private const val MAX_VSYNC_NS = 50_000_000L
         private const val VSYNC_WINDOW = 32
     }
 }

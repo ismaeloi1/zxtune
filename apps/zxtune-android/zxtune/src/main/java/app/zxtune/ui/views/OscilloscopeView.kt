@@ -329,7 +329,7 @@ class OscilloscopeView @JvmOverloads constructor(
             val ampl = traces[chan * 4 + 3]
             val points = frame.points
             val offset = chan * points
-            val gain = gain.of(chan, frame.samples, offset, points, gainPercent)
+            val gain = gain.of(chan, frame.samples, offset, points, gainPercent, frame.nanos)
             for (idx in 0 until points) {
                 // amplified peaks are limited by voice's cell
                 values[idx] = (frame.samples[offset + idx] * gain / 32768f).coerceIn(-1f, 1f)

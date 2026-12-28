@@ -62,6 +62,7 @@ internal object VulkanScopeNative {
 
     /**
      * @param shapes [ScopeShapes.FLOATS] values per shape drawn over traces, see [ScopeShapes]
+     * @param nanos time of frame for automatic gain release
      */
     external fun render(
         handle: Long,
@@ -71,6 +72,7 @@ internal object VulkanScopeNative {
         gainPercent: Int,
         shapes: FloatArray,
         shapesCount: Int,
+        nanos: Long,
     ): Int
 
     /**
@@ -97,6 +99,7 @@ internal object VulkanScopeNative {
         gainPercent: Int,
         shapes: FloatArray,
         shapesCount: Int,
+        nanos: Long,
     ): Int
 
     /**

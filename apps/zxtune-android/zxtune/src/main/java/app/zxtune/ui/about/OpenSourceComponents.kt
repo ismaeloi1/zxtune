@@ -84,6 +84,13 @@ object OpenSourceComponents {
         codec("Ogg", "Xiph.Org Foundation", "BSD-3-Clause", "https://xiph.org/ogg", "ogg"),
         codec("Vorbis", "Xiph.Org Foundation", "BSD-3-Clause", "https://xiph.org/vorbis", "vorbis"),
         codec("Opus", "Xiph.Org, Skype, Octasic et al.", "BSD-3-Clause", "https://opus-codec.org", "opus"),
+        codec(
+            "SVT-AV1",
+            "Alliance for Open Media, Intel, Netflix et al.",
+            "BSD-3-Clause-Clear, AOM patent license",
+            "https://gitlab.com/AOMediaCodec/SVT-AV1",
+            "svtav1",
+        ),
         codec("mpg123", "Michael Hipp, Thomas Orgis et al.", "LGPL-2.1", "https://mpg123.org", "mpg123"),
         codec("minimp3", "lieff", "CC0-1.0", "https://github.com/lieff/minimp3", "minimp3"),
         codec("FFmpeg", "FFmpeg developers", "LGPL-2.1+", "https://ffmpeg.org", "ffmpeg"),

@@ -63,6 +63,7 @@ internal class ScopeVulkanExport private constructor(
                 gainPercent,
                 shapes.data,
                 shapes.count,
+                frame.nanos,
             ) == 0,
         ) { "Failed to render oscilloscope" }
         isStarted = true

@@ -41,7 +41,7 @@ namespace VulkanScope
     }
 
     void Start(const int16_t* samples, uint32_t channels, uint32_t points, int gainPercent, const float* shapes,
-               uint32_t shapesCount);
+               uint32_t shapesCount, int64_t nanos = 0);
 
     //! RGBA rows of width * 4 bytes copied with target's stride
     void Finish(uint8_t* target, std::size_t stride);

@@ -11,10 +11,12 @@ import android.view.View
 import androidx.core.view.ViewCompat
 import app.zxtune.playback.Visualizer
 import app.zxtune.ui.findWindow
+import app.zxtune.ui.maxRefreshRate
 import app.zxtune.ui.requestRefreshRate
 import app.zxtune.ui.resetRefreshRate
 import app.zxtune.ui.voteFrameRate
 import kotlin.math.abs
+import kotlin.math.exp
 
 /**
  * Oscilloscope view regardless of rendering backend
@@ -114,8 +116,8 @@ internal class ScopeActivity(private val view: View, private val feed: ScopeFeed
         }
     }
 
-    private fun maxDisplayRate() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        runCatching { view.display?.supportedModes?.maxOfOrNull { it.refreshRate } }.getOrNull()
+    private fun maxDisplayRate() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+        view.display?.maxRefreshRate()
     } else {
         null
     } ?: 60f
@@ -127,8 +129,12 @@ internal class ScopeActivity(private val view: View, private val feed: ScopeFeed
  */
 internal class AutoGain {
     private val smoothedPeaks = FloatArray(ScopeFeed.MAX_CHANNELS)
+    private val lastNanos = LongArray(ScopeFeed.MAX_CHANNELS)
 
-    fun of(chan: Int, samples: ShortArray, offset: Int, points: Int, fixedPercent: Int): Float {
+    /**
+     * @param nanos time of frame, release is timed by it to not depend on frame rate (60..165Hz displays, export)
+     */
+    fun of(chan: Int, samples: ShortArray, offset: Int, points: Int, fixedPercent: Int, nanos: Long): Float {
         if (fixedPercent != OscilloscopeView.AUTO_GAIN) {
             return fixedPercent / 100f
         }
@@ -138,16 +144,27 @@ internal class AutoGain {
         }
         val level = peak / 32768f
         val prev = smoothedPeaks[chan]
-        val smoothed = if (level > prev) level else prev + (level - prev) * RELEASE
+        val release = releaseFactor(nanos - lastNanos[chan], lastNanos[chan] != 0L)
+        lastNanos[chan] = nanos
+        val smoothed = if (level > prev) level else prev + (level - prev) * release
         smoothedPeaks[chan] = smoothed
         return (TARGET / maxOf(smoothed, TARGET / MAX)).coerceAtLeast(1f)
     }
 
-    private companion object {
+    internal companion object {
         const val TARGET = 0.9f
         const val MAX = 8f
 
-        // per frame, ~0.5s to rise at 120Hz
-        const val RELEASE = 0.04f
+        // exponential release, ~0.5s to rise (was 0.04 per frame at 120Hz), see vulkan/renderer.cpp
+        private const val RELEASE_TAU_NS = 204_000_000.0
+        private const val NOMINAL_FRAME_NS = 8_333_333L
+
+        // long pauses (e.g. seeking or stopped animation) don't reset level at once
+        private const val MAX_FRAME_NS = 250_000_000L
+
+        fun releaseFactor(elapsedNanos: Long, hasPrevious: Boolean): Float {
+            val dt = if (hasPrevious && elapsedNanos > 0) minOf(elapsedNanos, MAX_FRAME_NS) else NOMINAL_FRAME_NS
+            return (1.0 - exp(-dt / RELEASE_TAU_NS)).toFloat()
+        }
     }
 }

@@ -63,8 +63,10 @@ namespace VulkanScope
 
     //! @brief Fill data for target image, previous usage of it should be completed
     //! @param shapes SHAPE_FLOATS values per shape drawn over traces
+    //! @param nanos monotonic time of frame, automatic gain release is timed by it to not depend on frame rate
+    //! (60..165Hz displays, export at any rate), 0 for nominal 120Hz frame
     void Write(uint32_t image, const int16_t* samples, uint32_t channels, uint32_t points, int gainPercent,
-               const float* shapes = nullptr, uint32_t shapesCount = 0);
+               const float* shapes = nullptr, uint32_t shapesCount = 0, int64_t nanos = 0);
 
     void Submit(uint32_t image, VkSemaphore wait, VkSemaphore signal, VkFence fence);
 
@@ -140,6 +142,7 @@ namespace VulkanScope
     std::array<float, MAX_CHANNELS* 4> Traces = {};
     uint32_t TracesCount = 0;
     std::array<float, MAX_CHANNELS> SmoothedPeaks = {};
+    int64_t LastNanos = 0;
     // per frame temporary data, see Intensity
     std::array<uint8_t, MAX_CHANNELS* MAX_POINTS> Intensities = {};
     std::array<int32_t, MAX_POINTS> Paths = {};

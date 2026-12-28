@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 
 /*
  * Players write chip registers at each frame (50-60Hz), often with sweeps, vibrato and per-note jumps, while display
- * shows 60-144 frames per second. Drawn directly, graphics jitter and texts become an unreadable scribble. Established
+ * shows 60-165 frames per second. Drawn directly, graphics jitter and texts become an unreadable scribble. Established
  * practice of measuring instruments and audio meters is applied, with separate paths for graphics and texts:
  * - graphics show the exact state of the heard moment (smoothing would show values that never existed and lag behind
  *   the sound), readability comes from persistence: recent states are drawn fading as phosphor of oscilloscope;
@@ -203,8 +203,8 @@ class RealtimeReadout(
         @JvmField
         var isAveraged = false
 
-        // half second at 144Hz with some margin
-        private const val CAPACITY = 128
+        // half second at 240Hz (165Hz displays and faster) with some margin
+        private const val CAPACITY = 192
 
         /**
          * Raw register (e.g. frequency written by player with vibrato) is shown as median refreshed with the other

@@ -99,7 +99,7 @@ internal class ScopeCanvasRenderer(private val context: Context, var filterSetti
             return
         }
         val offset = chan * points
-        val scale = gain.of(chan, frame.samples, offset, points, gainPercent)
+        val scale = gain.of(chan, frame.samples, offset, points, gainPercent, frame.nanos)
         val step = width / (points - 1)
         path.rewind()
         for (idx in 0 until points) {

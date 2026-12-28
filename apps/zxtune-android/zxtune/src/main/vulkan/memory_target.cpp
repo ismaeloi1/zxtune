@@ -134,13 +134,13 @@ namespace VulkanScope
   }
 
   void Offscreen::Start(const int16_t* samples, uint32_t channels, uint32_t points, int gainPercent,
-                        const float* shapes, uint32_t shapesCount)
+                        const float* shapes, uint32_t shapesCount, int64_t nanos)
   {
     if (Pending)
     {
       throw Error("Previous picture is not finished");
     }
-    Scope->Write(0, samples, channels, points, gainPercent, shapes, shapesCount);
+    Scope->Write(0, samples, channels, points, gainPercent, shapes, shapesCount, nanos);
     Scope->Submit(0, VK_NULL_HANDLE, Rendered, VK_NULL_HANDLE);
     const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo submit = {};
