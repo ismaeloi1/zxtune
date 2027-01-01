@@ -433,10 +433,9 @@ class ChipDashboardRenderTest {
     @Config(qualifiers = "w675dp-h1507dp-256dpi")
     fun sid2Device() {
         val view = renderSid("sidcells-dual-device", 2, 1080, 1330)
-        assertTrue(view.voiceGrid.scale >= 0.85f)
-        assertEquals(2, view.voiceGrid.lines)
+        checkSingleLine(view)
         val captions = visibleCaptions(view.voiceGrid)
-        assertTrue(captions.toString(), captions.containsAll(listOf("Wave", "Note", "Level", "Stage", "Filter")))
+        assertTrue(captions.toString(), captions.containsAll(listOf("Wave", "Filter", "Release")))
     }
 
     @Test
@@ -444,6 +443,30 @@ class ChipDashboardRenderTest {
     fun sidDevice() {
         val view = renderSid("sidcells-single-device", 1, 1080, 1330)
         assertEquals(SidCells.VOICE.size, visibleCaptions(view.voiceGrid).size)
+    }
+
+    // cells repeated by gauges titles are dropped to keep voice on one line, no unique ones
+    private fun checkSingleLine(view: SidDashboardView) {
+        val grid = view.voiceGrid
+        assertEquals(1, grid.lines)
+        assertTrue(grid.scale >= 0.8f)
+        for (idx in grid.specs.indices) {
+            assertTrue(grid.specs[idx].caption, grid.visible[idx] || grid.specs[idx].inTitle)
+        }
+    }
+
+    // 6.8" 1272px wide phone (e.g. OnePlus 15) at default and larger font sizes
+    @Test
+    @Config(qualifiers = "w424dp-h924dp-480dpi")
+    fun sidNarrowDevice() {
+        val view = renderSid("sidcells-narrow-device", 1, 1272, 2400)
+        checkSingleLine(view)
+        val captions = visibleCaptions(view.voiceGrid)
+        assertTrue(captions.toString(), captions.containsAll(listOf("Wave", "Note", "Level")))
+        for (fontScale in floatArrayOf(1.15f, 1.3f)) {
+            org.robolectric.RuntimeEnvironment.setFontScale(fontScale)
+            checkSingleLine(renderSid("sidcells-narrow-device-$fontScale", 1, 1272, 2400))
+        }
     }
 
     @Test

@@ -752,6 +752,11 @@ class SidDashboardView @JvmOverloads constructor(
 
         // the most important first
         private val importance = specs.indices.sortedBy { specs[it].priority }.toIntArray()
+
+        // for single line: cells repeated by titles are the least important
+        private val singleLineImportance = specs.indices.sortedWith(
+            compareBy<Int> { specs[it].inTitle }.thenBy { specs[it].priority }
+        ).toIntArray()
         val visible = BooleanArray(specs.size)
         val left = FloatArray(specs.size)
         val right = FloatArray(specs.size)
@@ -781,15 +786,51 @@ class SidDashboardView @JvmOverloads constructor(
                     bestLines = lines
                 }
             }
+            if (singleLine && bestLines > 1 && fitSingleLine(w, space, scales[0])) {
+                return
+            }
             fit(w, space, best)
         }
 
+        /**
+         * Narrow screen in dp (e.g. 424dp of 6.8" phone, large display size or font scale): cells are packed closer,
+         * text is reduced down to readable limit and cells repeated by titles are dropped, but no other ones
+         * @return false if voice needs more lines
+         */
+        private fun fitSingleLine(w: Float, space: Float, maxScale: Float): Boolean {
+            var best = -1f
+            var bestShown = 0
+            var candidate = maxScale
+            while (candidate >= MIN_SINGLE_LINE_SCALE - 1e-3f) {
+                val shown = fit(w, space, candidate, SINGLE_LINE_GAP, 1, singleLineImportance)
+                if (shown > bestShown && uniqueShown()) {
+                    best = candidate
+                    bestShown = shown
+                }
+                candidate -= SINGLE_LINE_STEP
+            }
+            if (best < 0f) {
+                return false
+            }
+            fit(w, space, best, SINGLE_LINE_GAP, 1, singleLineImportance)
+            return true
+        }
+
+        private fun uniqueShown() = specs.indices.all { visible[it] || specs[it].inTitle || it in excluded }
+
         // @return visible cells count
-        private fun fit(w: Float, space: Float, candidate: Float): Int {
+        private fun fit(
+            w: Float,
+            space: Float,
+            candidate: Float,
+            gapRatio: Float = CELL_GAP,
+            lineLimit: Int = maxCellLines,
+            order: IntArray = importance,
+        ): Int {
             scale = candidate
-            gap = cellPaint.textSize * CELL_GAP * scale
+            gap = cellPaint.textSize * gapRatio * scale
             measure()
-            val maxLines = if (w <= 0f) 0 else (space / cellLineHeight(scale)).toInt().coerceIn(0, maxCellLines)
+            val maxLines = if (w <= 0f) 0 else (space / cellLineHeight(scale)).toInt().coerceIn(0, lineLimit)
             visible.fill(maxLines > 0)
             for (idx in excluded) {
                 visible[idx] = false
@@ -800,8 +841,8 @@ class SidDashboardView @JvmOverloads constructor(
                 // the least important of visible ones
                 do {
                     --next
-                } while (!visible[importance[next]])
-                visible[importance[next]] = false
+                } while (!visible[order[next]])
+                visible[order[next]] = false
                 --shown
             }
             return shown
@@ -2659,6 +2700,11 @@ class SidDashboardView @JvmOverloads constructor(
 
         // more lines make gauges too small, it's better to drop less important cells
         private const val MAX_CELL_LINES = 2
+
+        // voices rows on one line as long as text is readable (about 10.5sp values, 8sp captions)
+        private const val MIN_SINGLE_LINE_SCALE = 0.8f
+        private const val SINGLE_LINE_STEP = 0.025f
+        private const val SINGLE_LINE_GAP = 0.45f
         private const val MIN_GAUGE_DP = 72
 
         // relative to text size

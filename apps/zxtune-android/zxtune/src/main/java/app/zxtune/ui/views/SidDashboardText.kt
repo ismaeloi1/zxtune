@@ -66,13 +66,16 @@ internal inline fun LiveTexts.set(idx: Int, readout: RealtimeReadout, format: (D
  * @param numeric numbers are right-aligned to keep digits in place (as in trackers), words are left-aligned
  * @param priority cells with greater values are dropped first if there's not enough space
  * @param dynamicCaption caption depends on values (then [caption] is the widest one), see [SidDashboardView] drawCells
+ * @param inTitle value is also shown by title of gauge above (e.g. wave and duty by "Pulse 44%"), so it's dropped
+ * first to keep voice on one line
  */
 internal class CellSpec(
     val caption: String,
     val templates: Array<String>,
     val numeric: Boolean,
     val priority: Int,
-    val dynamicCaption: Boolean = false
+    val dynamicCaption: Boolean = false,
+    val inTitle: Boolean = false,
 )
 
 internal object SidCells {
@@ -90,16 +93,17 @@ internal object SidCells {
     const val RELEASE = 11
 
     // order of cells is order of display; what is heard (waveform, note, loudness) is kept the longest,
-    // envelope timings are static settings and dropped first
+    // envelope timings are static settings and dropped first. To keep voice on one line, cells repeated by gauges
+    // titles (waveform, frequency and envelope summaries) are dropped before the others
     val VOICE = arrayOf(
-        CellSpec(Words.WAVE, arrayOf("Pulse+Saw", Words.TRIANGLE, Words.RESET), false, 0),
-        CellSpec(Words.DUTY, arrayOf("100%"), true, 6),
-        CellSpec(Words.NOTE, arrayOf("C#5"), false, 1),
-        CellSpec(Words.PITCH, arrayOf("8888 Hz"), true, 5),
+        CellSpec(Words.WAVE, arrayOf("Pulse+Saw", Words.TRIANGLE, Words.RESET), false, 0, inTitle = true),
+        CellSpec(Words.DUTY, arrayOf("100%"), true, 6, inTitle = true),
+        CellSpec(Words.NOTE, arrayOf("C#5"), false, 1, inTitle = true),
+        CellSpec(Words.PITCH, arrayOf("8888 Hz"), true, 5, inTitle = true),
         CellSpec(Words.MOD, arrayOf("Sync V3", "Ring V3", "${Words.SYNC_RING} V3"), false, 7),
         CellSpec(Words.FILTER, arrayOf("Low+Band", "Band+High", Words.MUTED), false, 4),
-        CellSpec(Words.LEVEL, arrayOf("100%"), true, 2),
-        CellSpec(Words.STAGE, SidDescription.Phase.values().map { it.word }.toTypedArray(), false, 3),
+        CellSpec(Words.LEVEL, arrayOf("100%"), true, 2, inTitle = true),
+        CellSpec(Words.STAGE, SidDescription.Phase.values().map { it.word }.toTypedArray(), false, 3, inTitle = true),
         CellSpec(Words.ATTACK, arrayOf("250 ms", "8 s"), true, 10),
         CellSpec(Words.DECAY, arrayOf("750 ms", "24 s"), true, 11),
         CellSpec(Words.SUSTAIN, arrayOf("100%"), true, 8),
